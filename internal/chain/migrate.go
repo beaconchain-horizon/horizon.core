@@ -7,7 +7,8 @@ import (
 
 func AutoMigrateAll(db *gorm.DB) error {
 	log.Println("[chain] migrating Block")
-	if err := db.AutoMigrate(&Block{}); err != nil {
+	if err := db.AutoMigrate(
+		&OTSState{},&Block{}); err != nil {
 		return err
 	}
 	log.Println("[chain] migrating Transaction")

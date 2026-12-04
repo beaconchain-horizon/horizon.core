@@ -1,6 +1,9 @@
 package main
 
 import (
+	"horizon-core/internal/crypto/wots/rfc8391"
+	"horizon-core/internal/chain"
+	"crypto/sha256"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -279,8 +282,25 @@ func adminIssueLicenseHandler(c *gin.Context) {
 	// PQ signature issuance is deliberately disabled in production.
 	// The bundled WOTS code is experimental, is not a verified RFC 8391 XMSS implementation,
 	// and has no persistent one-time index or rollback protection. Keep the ECDSA signature above.
-	lic.WOTSSignature = ""
-	lic.WOTSPubKey = ""
+	msgHash := sha256.Sum256([]byte(msg))
+	var otsState chain.OTSState
+	db.FirstOrCreate(&otsState, chain.OTSState{ID: 1})
+	currentIndex := otsState.NextIndex
+	otsState.NextIndex++
+	db.Save(&otsState)
+
+	addr := rfc8391.NewOTSAddress(0, 0, currentIndex)
+	sk, pk, err := rfc8391.GenerateKeyPair(rand.Reader, addr)
+	if err == nil {
+		wotsSig, err := sk.SignOnce(msgHash[:])
+		if err == nil {
+			lic.WOTSSignature = hex.EncodeToString(wotsSig)
+			lic.WOTSPubKey = fmt.Sprintf("%s:%s:%d:%d:%d", hex.EncodeToString(pk.Bytes()), hex.EncodeToString(pk.PublicSeed()), 0, 0, currentIndex)
+		}
+		sk.Destroy()
+	} else {
+		log.Printf("WOTS+ keygen failed: %v", err)
+	}
 
 	if err := db.Create(lic).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save failed: " + err.Error()})

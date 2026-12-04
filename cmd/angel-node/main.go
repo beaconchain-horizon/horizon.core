@@ -1,10 +1,11 @@
 package main
 
 import (
+	"horizon-core/internal/crypto/wots/rfc8391"
+	"strconv"
 	secp256k1 "github.com/decred/dcrd/dcrec/secp256k1/v4"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"crypto/sha256"
-	"horizon-core/internal/crypto/wots"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -219,10 +220,23 @@ func evaluate(p ConsensusPayload) VoteResponse {
 				if lic.WOTSSignature != "" && lic.WOTSPubKey != "" {
 					wotsCanonical := licenseCanonicalMessageForNode(lic)
 					wotsHash := sha256.Sum256([]byte(wotsCanonical))
-					wotsPub, _ := hex.DecodeString(lic.WOTSPubKey)
 					wotsSig, _ := hex.DecodeString(lic.WOTSSignature)
-					if !wots.Verify(wotsPub, wotsHash[:], wotsSig) {
-						return VoteResponse{Vote: "REJECT", Reason: "license WOTS+ invalid: " + lic.LicenseID}
+					parts := strings.Split(lic.WOTSPubKey, ":")
+					if len(parts) == 5 {
+						pubBytes, _ := hex.DecodeString(parts[0])
+						seedBytes, _ := hex.DecodeString(parts[1])
+						layer, _ := strconv.Atoi(parts[2])
+						tree, _ := strconv.Atoi(parts[3])
+						index, _ := strconv.Atoi(parts[4])
+						addr := rfc8391.NewOTSAddress(uint32(layer), uint64(tree), uint32(index))
+						pk, err := rfc8391.NewPublicKey(pubBytes, seedBytes, addr)
+						if err == nil && pk.Verify(wotsHash[:], wotsSig) {
+							// Valid
+						} else {
+							return VoteResponse{Vote: "REJECT", Reason: "license WOTS+ invalid: " + lic.LicenseID}
+						}
+					} else {
+						return VoteResponse{Vote: "REJECT", Reason: "license WOTS+ malformed pubkey: " + lic.LicenseID}
 					}
 				}
 			}

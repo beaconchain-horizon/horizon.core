@@ -34,8 +34,15 @@ func main() {
 	http.HandleFunc("/health", health)
 	http.HandleFunc("/consensus", consensus)
 	http.HandleFunc("/stats", statsHandler)
-	log.Printf("Agent Guardian on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	if monitorRoot := os.Getenv("HORIZON_MONITOR_ROOT"); monitorRoot != "" { http.Handle("/", http.FileServer(http.Dir(monitorRoot))) }
+	serveLocal := func(addr string) { go func() { log.Printf("Agent Guardian local listener on %s", addr); if err := http.ListenAndServe(addr, nil); err != nil { log.Printf("Agent Guardian listener %s stopped: %v", addr, err) } }() }
+	serveLocal("127.0.0.1:" + port)
+	serveLocal("[::1]:" + port)
+	bind := os.Getenv("AGENT_NODE_BIND")
+	if bind == "" { bind = "127.0.0.1" }
+	addr := bind + ":" + port
+	log.Printf("Agent Guardian on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, nil))
 }
 
 func health(w http.ResponseWriter, r *http.Request) {
