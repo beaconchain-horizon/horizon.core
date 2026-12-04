@@ -1,141 +1,34 @@
-# ===== Secrets =====
-*.pem
-.env
-*.key
-keys/
-test-keys/
-*private*
-
-# ===== Databases =====
+# === SECRETS & KEYS (NEVER COMMIT) ===
 *.db
 *.db-shm
 *.db-wal
-*.sqlite
-*.sqlite3
 data/
-node1/
-node2/
-node3/
-node4/
-node5/
-node6/
-node7/
-horizon-bank-package/data/
-HorizonCore-backups/
+mock_usb_key.txt
+mykey.txt
+*.pem
+*.key
 
-# ===== Logs =====
-logs/
+# === BACKUPS & PATCHES ===
+backup/
+horizon_v15_patch_source_*/
+patches/
+*.tar.gz
+*.bak
+
+# === LOGS & RUNTIME ===
 *.log
+*_log.txt
+*_response.json
+*audit*.txt
+test-output.txt
 
-# ===== Binaries =====
-bin/
-dist/
-*.exe
-*.dll
-*.so
-*.dylib
+# === STRESS TESTS (Conflicts) ===
+stress.go
+stress_light.go
 
-# ===== Node / Frontend =====
-node_modules/
-frontend/node_modules/
-frontend/.next/
-frontend/out/
-frontend/build/
-
-# ===== Reports & Benchmarks (optional) =====
-reports/
-horizon-benchmark/
-deliveries/
-
-# ===== Misc =====
+# === OS & EDITOR ===
 .DS_Store
-*.tmp
-*.bak
-
-# Genesis backups (حاوی کل دیتابیس)
-*.db.genesis-lock-*.bak
-horizon-dev.db
-horizon-dev.db-*
-*.log
-
-# اسکریپت‌های موقت
-clean_*.sh
-fix_*.sh
-rebuild_*.sh
-restore_*.sh
-safe_*.sh
-final_*.sh
-
-# جلوگیری از push پوشه‌های تودرتو
-horizon-core/
-angel-agents-repo/
-horizon-bank-package/
-*.exe
-logs/
-data/*.db
-data/*.db-shm
-data/*.db-wal
-logs/
-*.exe
-*.log
-data/*.db
-logs/
-*.exe
-*.log
-data/*.db
-
-# ═══ DATA & DATABASES (هرگز به گیت نرود) ═══
-*.db
-*.db-shm
-*.db-wal
-*.sqlite
-*.sqlite3
-horizon-dev.db*
-data/
-**/data/*.db
-**/*.db
-
-# ═══ LOGS ═══
-*.log
-logs/
-**/*.log
-
-# ═══ KEYS & SECRETS ═══
-*.pem
-*.key
-*.crt
-.env
-.env.*
-mykey.txt
-**/mykey.txt
-secrets/
-keys/
-
-# ═══ BACKUPS ═══
-*.bak
-*.backup
-backups/
-_quarantine_*/
-_hold_*/
-
-# ═══ BINARIES ═══
-*.exe
-*.dll
-*.so
-*.dylib
-
-# ═══ VERIFICATION FILES (حجیم) ═══
-verify-cert.exe
-horizon-verify.zip
-
-# ═══ GENERATED ═══
-*.out
-*.tmp
-cert.sig
-cert.hash
-vendor/
-*.exe~
-mykey.txt
-pqkey.txt
-*.key
-*.pem
+Thumbs.db
+NUL
+.idea/
+.vscode/
