@@ -24,15 +24,17 @@ import (
 //
 // Neither field belongs to the cryptographic signature.
 type licenseSigningPayload struct {
-	LicenseID  string `json:"license_id"`
-	UserID     string `json:"user_id"`
-	ProductID  string `json:"product_id"`
-	Volume     int    `json:"volume"`
-	Duration   int    `json:"duration"`
-	MerkleRoot string `json:"merkle_root"`
-	IssuedAt   int64  `json:"issued_at"`
-	ExpiresAt  int64  `json:"expires_at"`
-	HardwareID string `json:"hardware_id"`
+	LicenseID      string `json:"license_id"`
+	UserID         string `json:"user_id"`
+	ProductID      string `json:"product_id"`
+	Volume         int64  `json:"volume"`
+	LicenseType    string `json:"license_type"`
+	Duration       int64  `json:"duration"`
+	MerkleRoot     string `json:"merkle_root"`
+	WOTSPubKey     string `json:"wots_pubkey"`
+	IssuedAt       int64  `json:"issued_at"`
+	ExpiresAt      int64  `json:"expires_at"`
+	HardwareID     string `json:"hardware_id"`
 }
 
 // licenseMerkleRoot — RFC 6962 root for license fields
@@ -41,11 +43,13 @@ func licenseMerkleRoot(lic *License) string {
 		[]byte("license_id=" + lic.LicenseID),
 		[]byte("user_id=" + lic.UserID),
 		[]byte("product_id=" + lic.ProductID),
-		[]byte("volume=" + strconv.Itoa(lic.Volume)),
-		[]byte("duration=" + strconv.Itoa(lic.Duration)),
+		[]byte("volume=" + strconv.FormatInt(int64(lic.Volume), 10)),
+		[]byte("license_type=" + lic.LicenseType),
+		[]byte("duration=" + strconv.FormatInt(int64(lic.Duration), 10)),
 		[]byte("issued_at=" + strconv.FormatInt(lic.IssuedAt, 10)),
 		[]byte("expires_at=" + strconv.FormatInt(lic.ExpiresAt, 10)),
 		[]byte("hardware_id=" + lic.HardwareID),
+		[]byte("wots_pubkey=" + lic.WOTSPubKey),
 	}
 	return merkle.BinaryRootNoPrefix(leaves)
 }
@@ -59,22 +63,19 @@ func licenseMerkleRoot(lic *License) string {
 // Do not add Used or Status here.
 func licenseCanonicalMessage(lic *License) string {
 	payload := licenseSigningPayload{
-		LicenseID:  lic.LicenseID,
-		UserID:     lic.UserID,
-		ProductID:  lic.ProductID,
-		Volume:     lic.Volume,
-		Duration:   lic.Duration,
-		MerkleRoot: lic.MerkleRoot,
-		IssuedAt:   lic.IssuedAt,
-		ExpiresAt:  lic.ExpiresAt,
-		HardwareID: lic.HardwareID,
+		LicenseID:   lic.LicenseID,
+		UserID:      lic.UserID,
+		ProductID:   lic.ProductID,
+		Volume:      int64(lic.Volume),
+		LicenseType: lic.LicenseType,
+		Duration:    int64(lic.Duration),
+		MerkleRoot:  lic.MerkleRoot,
+		WOTSPubKey:  lic.WOTSPubKey,
+		IssuedAt:    lic.IssuedAt,
+		ExpiresAt:   lic.ExpiresAt,
+		HardwareID:  lic.HardwareID,
 	}
-
-	data, err := json.Marshal(payload)
-	if err != nil {
-		panic(fmt.Sprintf("marshal license signing payload: %v", err))
-	}
-
+	data, _ := json.Marshal(payload)
 	return string(data)
 }
 

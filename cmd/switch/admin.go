@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 // ============================================================
@@ -267,40 +268,60 @@ func adminIssueLicenseHandler(c *gin.Context) {
 		LicenseType: req.LicenseType,
 	}
 
+	// [C-1+C-2+C-3 SECURITY FIX]
+	// Ensure OTS state table exists
+	if migrateErr := db.AutoMigrate(&chain.OTSState{}); migrateErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS migration: " + migrateErr.Error()})
+		return
+	}
+	var otsState chain.OTSState
+	var currentIndex uint32
+	txErr := db.Transaction(func(tx *gorm.DB) error {
+		if e := tx.FirstOrCreate(&otsState, chain.OTSState{ID: 1}).Error; e != nil {
+			return e
+		}
+		currentIndex = otsState.NextIndex
+		otsState.NextIndex++
+		return tx.Save(&otsState).Error
+	})
+	if txErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS state: " + txErr.Error()})
+		return
+	}
+
+	addr := rfc8391.NewOTSAddress(0, 0, currentIndex)
+	sk, pk, keyGenErr := rfc8391.GenerateKeyPair(rand.Reader, addr)
+	if keyGenErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ keygen: " + keyGenErr.Error()})
+		return
+	}
+	defer sk.Destroy()
+
+	lic.WOTSPubKey = fmt.Sprintf("%s:%s:%d:%d:%d",
+		hex.EncodeToString(pk.Bytes()),
+		hex.EncodeToString(pk.PublicSeed()),
+		0, 0, currentIndex)
+
 	if lic.MerkleRoot == "" {
 		lic.MerkleRoot = licenseMerkleRoot(lic)
 	}
 
 	msg := licenseCanonicalMessage(lic)
-	sig, err := signData(key, []byte(msg))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "sign failed: " + err.Error()})
+
+	sig, sigErr := signData(key, []byte(msg))
+	if sigErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "sign failed: " + sigErr.Error()})
 		return
 	}
 	lic.Signature = sig
 
-	// PQ signature issuance is deliberately disabled in production.
-	// The bundled WOTS code is experimental, is not a verified RFC 8391 XMSS implementation,
-	// and has no persistent one-time index or rollback protection. Keep the ECDSA signature above.
 	msgHash := sha256.Sum256([]byte(msg))
-	var otsState chain.OTSState
-	db.FirstOrCreate(&otsState, chain.OTSState{ID: 1})
-	currentIndex := otsState.NextIndex
-	otsState.NextIndex++
-	db.Save(&otsState)
-
-	addr := rfc8391.NewOTSAddress(0, 0, currentIndex)
-	sk, pk, err := rfc8391.GenerateKeyPair(rand.Reader, addr)
-	if err == nil {
-		wotsSig, err := sk.SignOnce(msgHash[:])
-		if err == nil {
-			lic.WOTSSignature = hex.EncodeToString(wotsSig)
-			lic.WOTSPubKey = fmt.Sprintf("%s:%s:%d:%d:%d", hex.EncodeToString(pk.Bytes()), hex.EncodeToString(pk.PublicSeed()), 0, 0, currentIndex)
-		}
-		sk.Destroy()
-	} else {
-		log.Printf("WOTS+ keygen failed: %v", err)
+	wotsSig, wotsErr := sk.SignOnce(msgHash[:])
+	if wotsErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ sign: " + wotsErr.Error()})
+		return
 	}
+	lic.WOTSSignature = hex.EncodeToString(wotsSig)
 
 	if err := db.Create(lic).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "save failed: " + err.Error()})

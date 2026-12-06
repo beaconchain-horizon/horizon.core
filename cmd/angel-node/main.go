@@ -40,6 +40,7 @@ type License struct {
 	WOTSSignature string `json:"wots_signature"`
 	WOTSPubKey    string `json:"wots_pubkey"`
 	Duration      int64  `json:"duration"`
+	LicenseType   string `json:"license_type"`
 	HardwareID    string `json:"hardware_id"`
 }
 
@@ -109,28 +110,32 @@ func handleConsensus(w http.ResponseWriter, r *http.Request) {
 }
 
 type licenseSigningPayload struct {
-	LicenseID  string `json:"license_id"`
-	UserID     string `json:"user_id"`
-	ProductID  string `json:"product_id"`
-	Volume     int64  `json:"volume"`
-	Duration   int64  `json:"duration"`
-	MerkleRoot string `json:"merkle_root"`
-	IssuedAt   int64  `json:"issued_at"`
-	ExpiresAt  int64  `json:"expires_at"`
-	HardwareID string `json:"hardware_id"`
+	LicenseID      string `json:"license_id"`
+	UserID         string `json:"user_id"`
+	ProductID      string `json:"product_id"`
+	Volume         int64  `json:"volume"`
+	LicenseType    string `json:"license_type"`
+	Duration       int64  `json:"duration"`
+	MerkleRoot     string `json:"merkle_root"`
+	WOTSPubKey     string `json:"wots_pubkey"`
+	IssuedAt       int64  `json:"issued_at"`
+	ExpiresAt      int64  `json:"expires_at"`
+	HardwareID     string `json:"hardware_id"`
 }
 
 func licenseCanonicalMessageForNode(lic License) string {
 	payload := licenseSigningPayload{
-		LicenseID:  lic.LicenseID,
-		UserID:     lic.UserID,
-		ProductID:  lic.ProductID,
-		Volume:     lic.Volume,
-		Duration:   lic.Duration,
-		MerkleRoot: lic.MerkleRoot,
-		IssuedAt:   lic.IssuedAt,
-		ExpiresAt:  lic.ExpiresAt,
-		HardwareID: "",
+		LicenseID:   lic.LicenseID,
+		UserID:      lic.UserID,
+		ProductID:   lic.ProductID,
+		Volume:      lic.Volume,
+		LicenseType: lic.LicenseType,
+		Duration:    lic.Duration,
+		MerkleRoot:  lic.MerkleRoot,
+		WOTSPubKey:  lic.WOTSPubKey,
+		IssuedAt:    lic.IssuedAt,
+		ExpiresAt:   lic.ExpiresAt,
+		HardwareID:  lic.HardwareID,
 	}
 	data, _ := json.Marshal(payload)
 	return string(data)
