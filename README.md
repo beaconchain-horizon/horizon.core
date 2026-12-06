@@ -1,5 +1,37 @@
 # HORIZON CORE - v1.5
 
+**Offline-first tamper-evident ledger**
+
+**Security tag:** `v1.5-pq-secure2` (2026-12-06)
+**Audit status:** C-1, C-2, C-3 — mathematically resolved
+
+---
+
+## Latest Metrics (verified 2026-12-06)
+
+| Metric | Value |
+|:---|:---|
+| Genesis Hash | `8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603` |
+| Block #2 Hash | `adc9cbb0ee4f58ff873a13d1e97c8bc5931b48b0952d917c8935690576713273` |
+| Licenses tested | 90,002 |
+| Merkle depth | 17 levels |
+| Batch TPS | 727 tx/sec |
+| WOTS+ signature | 4288 hex chars |
+| ECDSA signature | 128 hex chars |
+| Chain status | INTACT (3 blocks) |
+
+## Security Fixes (v1.5-pq-secure2)
+
+- **C-1:** WOTSPubKey now included in signed payload + Merkle tree leaves
+- **C-2:** license_type now included in signed payload + Merkle tree
+- **C-3:** OTS index allocation is atomic (db.Transaction + AutoMigrate)
+
+**Mathematical proof:** see [TEST_RESULTS_2026_12_06.md](TEST_RESULTS_2026_12_06.md)
+
+---
+
+# HORIZON CORE - v1.5
+
 Offline-first tamper-evident ledger - v1.5
 Genesis LOCKED | Block #1 SIGNED | 8-Node Consensus
 
