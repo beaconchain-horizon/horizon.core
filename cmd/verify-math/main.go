@@ -28,6 +28,16 @@ type LicenseSigningPayload struct {
 	HardwareID  string `json:"hardware_id"`
 }
 
+// helper to match Horizon Core's 64-byte R||S format (128 hex chars)
+func serializeCompact(sig *ecdsa.Signature) string {
+	var rBytes [32]byte
+	var sBytes [32]byte
+	rVal := sig.R(); rVal.PutBytes(&rBytes)
+	sVal := sig.S(); sVal.PutBytes(&sBytes)
+	// Both R and S are 32 bytes, concatenated they are 64 bytes
+	return hex.EncodeToString(append(rBytes[:], sBytes[:]...))
+}
+
 func main() {
 	fmt.Println("╔══════════════════════════════════════════════════════════════════════╗")
 	fmt.Println("║  🔬 HORIZON CORE - MATHEMATICAL REPRODUCIBILITY TEST                 ║")
@@ -36,21 +46,13 @@ func main() {
 
 	fmt.Println("\n[Phase 1] Generating real cryptographic keys...")
 	
-	// 1. تولید کلید ECDSA (واقعی)
 	ecdsaPriv, err := secp256k1.GeneratePrivateKey()
-	if err != nil {
-		fmt.Println("Failed to generate ECDSA key:", err)
-		os.Exit(1)
-	}
+	if err != nil { os.Exit(1) }
 	ecdsaPub := ecdsaPriv.PubKey()
 
-	// 2. تولید کلید WOTS+ (واقعی)
 	addr := rfc8391.NewOTSAddress(0, 0, 1)
 	wotsPriv, wotsPub, err := rfc8391.GenerateKeyPair(rand.Reader, addr)
-	if err != nil {
-		fmt.Println("Failed to generate WOTS+ key:", err)
-		os.Exit(1)
-	}
+	if err != nil { os.Exit(1) }
 	wotsPubHex := hex.EncodeToString(wotsPub.Bytes())
 	defer wotsPriv.Destroy()
 
@@ -76,24 +78,26 @@ func main() {
 	origBytes, _ := json.Marshal(payload)
 	origHash := sha256.Sum256(origBytes)
 	
-	// امضای واقعی ECDSA
+	// امضای ECDSA
 	ecdsaSig := ecdsa.Sign(ecdsaPriv, origHash[:])
+	ecdsaCompactHex := serializeCompact(ecdsaSig)
 	
-	// امضای واقعی WOTS+
-	wotsSig, err := wotsPriv.SignOnce(origHash[:])
-	if err != nil {
-		fmt.Println("WOTS+ Sign failed:", err)
-		os.Exit(1)
-	}
+	// امضای WOTS+
+	wotsSig, _ := wotsPriv.SignOnce(origHash[:])
 
 	fmt.Printf("  Hash:        %x\n", origHash)
-	fmt.Printf("  ECDSA Sig:   %x...\n", ecdsaSig.Serialize()[:10])
+	fmt.Printf("  ECDSA Sig:   %s (len: %d hex)\n", ecdsaCompactHex[:16]+"...", len(ecdsaCompactHex))
 	fmt.Printf("  WOTS+ Sig:   %x...\n", wotsSig[:10])
 
 	fmt.Println("\n[Phase 4] Executing REAL Verification Functions...")
 	
-	// اجرای توابع Verify واقعی
-	isECDSASigValid := ecdsaSig.Verify(origHash[:], ecdsaPub)
+	// استخراج R و S از هگز برای Verify
+	var r, s secp256k1.ModNScalar
+	r.SetByteSlice(mustDecode(ecdsaCompactHex[:64]))
+	s.SetByteSlice(mustDecode(ecdsaCompactHex[64:]))
+	sigFromHex := ecdsa.NewSignature(&r, &s)
+
+	isECDSASigValid := sigFromHex.Verify(origHash[:], ecdsaPub)
 	isWOTSSigValid := wotsPub.Verify(origHash[:], wotsSig)
 
 	fmt.Printf("  ECDSA Verify() -> %v\n", isECDSASigValid)
@@ -121,7 +125,7 @@ func main() {
 
 	fmt.Println("\n[Phase 6] Re-verifying with TAMPERED data...")
 	
-	isTamperedECDSASigValid := ecdsaSig.Verify(tamperedHash[:], ecdsaPub)
+	isTamperedECDSASigValid := sigFromHex.Verify(tamperedHash[:], ecdsaPub)
 	isTamperedWOTSSigValid := wotsPub.Verify(tamperedHash[:], wotsSig)
 
 	fmt.Printf("  ECDSA Verify() -> %v\n", isTamperedECDSASigValid)
@@ -138,4 +142,9 @@ func main() {
 	fmt.Println("║  The old ECDSA and WOTS+ signatures fail mathematically.             ║")
 	fmt.Println("║  Forgery is computationally impossible.                              ║")
 	fmt.Println("╚══════════════════════════════════════════════════════════════════════╝")
+}
+
+func mustDecode(s string) []byte {
+	b, _ := hex.DecodeString(s)
+	return b
 }
