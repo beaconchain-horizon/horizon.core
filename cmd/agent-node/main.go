@@ -192,8 +192,7 @@ func verifyGuardianPayloadWithPubKey(p P, pub *secp256k1.PublicKey) error {
 	if _, err := decodeFixedHex(p.PrevHash, 32); err != nil {
 		return fmt.Errorf("invalid previous block hash")
 	}
-	blockHashBytes, err := decodeFixedHex(p.BlockHash, 32)
-	if err != nil {
+	if _, err := decodeFixedHex(p.BlockHash, 32); err != nil {
 		return fmt.Errorf("invalid block hash")
 	}
 	if _, err := decodeFixedHex(p.MerkleRoot, 32); err != nil {
