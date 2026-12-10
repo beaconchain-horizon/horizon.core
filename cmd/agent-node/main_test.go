@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"strings"
 	"testing"
@@ -67,17 +68,10 @@ func makeGuardianTestPayload(t *testing.T) (P, *secp256k1.PublicKey) {
 		Txs: []GuardianTx{tx}, Licenses: []GuardianLicense{lic},
 	}
 	p.MerkleRoot = guardianBinaryRoot([][]byte{leaf[:]})
-	h := sha256.New()
-	h.Write([]byte(p.PrevHash))
-	h.Write([]byte(p.MerkleRoot))
-	h.Write([]byte("1700000100"))
-	h.Write([]byte("1"))
-	p.BlockHash = hex.EncodeToString(h.Sum(nil))
-	blockHashBytes, err := hex.DecodeString(p.BlockHash)
-	if err != nil {
-		t.Fatalf("decode block hash: %v", err)
-	}
-	p.Signature = signGuardianTestDigest(t, key, blockHashBytes)
+	canonicalMessage := fmt.Sprintf("HZBLK1|%d|%s|%s|%d", p.BlockNumber, p.PrevHash, p.MerkleRoot, p.Timestamp)
+	blockDigest := sha256.Sum256([]byte(canonicalMessage))
+	p.BlockHash = hex.EncodeToString(blockDigest[:])
+	p.Signature = signGuardianTestDigest(t, key, blockDigest[:])
 	return p, key.PubKey()
 }
 
