@@ -6,8 +6,8 @@ import (
 	"crypto/sha256"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -226,178 +226,143 @@ func adminAuditHandler(c *gin.Context) {
 
 func adminIssueLicenseHandler(c *gin.Context) {
 	var req struct {
-		LicenseID   string `json:"license_id" binding:"required"`
-		UserID      string `json:"user_id" binding:"required"`
-		ProductID   string `json:"product_id"`
-		Volume      int    `json:"volume"`
-		Duration    int    `json:"duration"`
+		LicenseID string `json:"license_id" binding:"required"`
+		UserID string `json:"user_id" binding:"required"`
+		ProductID string `json:"product_id"`
+		Volume int `json:"volume"`
+		Duration int `json:"duration"`
 		LicenseType string `json:"license_type"`
-		MerkleRoot  string `json:"merkle_root"`
+		MerkleRoot string `json:"merkle_root"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
 	stateMutex.RLock()
 	key := unlockedKey
 	stateMutex.RUnlock()
 	if key == nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": "key locked"})
+		c.JSON(http.StatusForbidden, gin.H{"error": "USB authority key is locked"})
 		return
 	}
-
-	if req.ProductID == "" {
-		req.ProductID = "horizon-core"
+	if req.ProductID == "" { req.ProductID = "horizon-core" }
+	if req.Duration == 0 { req.Duration = 8760 }
+	if req.Volume <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "license volume must be positive"})
+		return
 	}
-	if req.Duration == 0 {
-		req.Duration = 8760
-	}
-
 	now := time.Now().Unix()
 	lic := &License{
-		LicenseID:   req.LicenseID,
-		UserID:      req.UserID,
-		ProductID:   req.ProductID,
-		Volume:      req.Volume,
-		Duration:    req.Duration,
-		MerkleRoot:  req.MerkleRoot,
-		IssuedAt:    now,
-		ExpiresAt:   now + int64(req.Duration*86400),
-		Status:      "active",
-		LicenseType: req.LicenseType,
+		LicenseID: req.LicenseID, UserID: req.UserID, ProductID: req.ProductID,
+		Volume: req.Volume, Duration: req.Duration, MerkleRoot: req.MerkleRoot,
+		IssuedAt: now, ExpiresAt: now + int64(req.Duration)*86400,
+		Status: "pending", LicenseType: req.LicenseType,
 	}
-
-	// [C-1+C-2+C-3 SECURITY FIX]
-	// Ensure OTS state table exists
-	if migrateErr := db.AutoMigrate(&chain.OTSState{}); migrateErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS migration: " + migrateErr.Error()})
+	if err := db.AutoMigrate(&chain.OTSState{}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS state migration failed"})
 		return
 	}
 	var otsState chain.OTSState
 	var currentIndex uint32
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		if e := tx.FirstOrCreate(&otsState, chain.OTSState{ID: 1}).Error; e != nil {
-			return e
-		}
+	if err := db.Transaction(func(txDB *gorm.DB) error {
+		if err := txDB.FirstOrCreate(&otsState, chain.OTSState{ID: 1}).Error; err != nil { return err }
 		currentIndex = otsState.NextIndex
 		otsState.NextIndex++
-		return tx.Save(&otsState).Error
-	})
-	if txErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS state: " + txErr.Error()})
+		return txDB.Save(&otsState).Error
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS state update failed"})
 		return
 	}
-
 	addr := rfc8391.NewOTSAddress(0, 0, currentIndex)
-	sk, pk, keyGenErr := rfc8391.GenerateKeyPair(rand.Reader, addr)
-	if keyGenErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ keygen: " + keyGenErr.Error()})
+	sk, pk, err := rfc8391.GenerateKeyPair(rand.Reader, addr)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ key generation failed"})
 		return
 	}
 	defer sk.Destroy()
-
 	lic.WOTSPubKey = fmt.Sprintf("%s:%s:%d:%d:%d",
-		hex.EncodeToString(pk.Bytes()),
-		hex.EncodeToString(pk.PublicSeed()),
-		0, 0, currentIndex)
-
-	if lic.MerkleRoot == "" {
-		lic.MerkleRoot = licenseMerkleRoot(lic)
-	}
-
+		hex.EncodeToString(pk.Bytes()), hex.EncodeToString(pk.PublicSeed()), 0, 0, currentIndex)
+	if lic.MerkleRoot == "" { lic.MerkleRoot = licenseMerkleRoot(lic) }
 	msg := licenseCanonicalMessage(lic)
-
-	sig, sigErr := signData(key, []byte(msg))
-	if sigErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "sign failed: " + sigErr.Error()})
+	sig, err := signData(key, []byte(msg))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "ECDSA signing failed"})
 		return
 	}
 	lic.Signature = sig
-
 	msgHash := sha256.Sum256([]byte(msg))
-	wotsSig, wotsErr := sk.SignOnce(msgHash[:])
-	if wotsErr != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ sign: " + wotsErr.Error()})
+	wotsSig, err := sk.SignOnce(msgHash[:])
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ signing failed"})
 		return
 	}
 	lic.WOTSSignature = hex.EncodeToString(wotsSig)
-
-	if err := db.Create(lic).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "save failed: " + err.Error()})
+	licensePayload, err := json.Marshal(lic)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "license serialization failed"})
 		return
 	}
-
-	// append license to blockchain chain
-	if chainTx, _, err := appendChainTx(db, key, TxLicenseIssue, lic); err != nil {
-		log.Printf("⚠️  chain: license append failed: %v", err)
-	} else {
-		log.Printf("⛓  license %s appended in block #%d", lic.LicenseID, chainTx.BlockNum)
+	queueTx := &Transaction{
+		TxID: fmt.Sprintf("lic_%s_%d", lic.LicenseID, time.Now().UnixNano()),
+		From: "system", To: lic.UserID, Amount: 0, Type: TxLicenseIssue,
+		Timestamp: time.Now().Unix(), BlockIndex: -1, LicenseID: lic.LicenseID,
+		Payload: string(licensePayload), Synced: false,
 	}
-
-	// ثبت لایسنس به عنوان یک تراکنش در صف اجماع
-	tx := &Transaction{
-		TxID:       fmt.Sprintf("lic_%s_%d", lic.LicenseID, time.Now().UnixNano()),
-		From:       "system",
-		To:         lic.UserID,
-		Amount:     0,
-		Type:       TxLicenseIssue,
-		Timestamp:  time.Now().Unix(),
-		BlockIndex: -1,
-		Synced:     false,
+	if err := db.Transaction(func(txDB *gorm.DB) error {
+		if err := txDB.Create(lic).Error; err != nil { return err }
+		return txDB.Create(queueTx).Error
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "license could not be queued"})
+		return
 	}
-	if err := db.Create(tx).Error; err != nil {
-		log.Printf("⚠️  failed to queue license tx: %v", err)
-	} else {
-		log.Printf("⛓  license %s queued as tx (awaiting 8-node consensus)", lic.LicenseID)
-	}
-
-	addAudit("issue_license", lic.LicenseID, "for user "+lic.UserID, c.ClientIP())
-
-	// refresh license state in memory (so isLicenseValid becomes true)
-	checkLicenseNow()
-
-	c.JSON(http.StatusCreated, lic)
+	addAudit("issue_license", lic.LicenseID, "queued for canonical block consensus", c.ClientIP())
+	c.JSON(http.StatusAccepted, gin.H{"status": "pending_consensus", "license": lic, "transaction_id": queueTx.TxID})
 }
 
 func revokeLicenseHandler(c *gin.Context) {
-	var req struct {
-		LicenseID string `json:"license_id" binding:"required"`
-	}
+	var req struct { LicenseID string `json:"license_id" binding:"required"` }
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	res := db.Model(&License{}).
-		Where("license_id = ?", req.LicenseID).
-		Update("status", "revoked")
-	if res.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": res.Error.Error()})
+	stateMutex.RLock()
+	key := unlockedKey
+	stateMutex.RUnlock()
+	if key == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "USB authority key is locked"})
 		return
 	}
-	if res.RowsAffected == 0 {
+	var lic License
+	if err := db.Where("license_id = ?", req.LicenseID).First(&lic).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "license not found"})
 		return
 	}
-	// append revoke to blockchain chain
-	stateMutex.RLock()
-	revokeKey := unlockedKey
-	stateMutex.RUnlock()
-	if revokeKey != nil {
-		revokePayload := map[string]interface{}{
-			"license_id": req.LicenseID,
-			"action":     "revoke",
-		}
-		if chainTx, _, err := appendChainTx(db, revokeKey, TxLicenseRevoke, revokePayload); err != nil {
-			log.Printf("⚠️  chain: revoke append failed: %v", err)
-		} else {
-			log.Printf("⛓  revoke appended in block #%d", chainTx.BlockNum)
-		}
+	if lic.Status != "active" {
+		c.JSON(http.StatusConflict, gin.H{"error": "only an active license can be revoked"})
+		return
 	}
-
-	addAudit("revoke_license", req.LicenseID, "license revoked", c.ClientIP())
-	c.JSON(http.StatusOK, gin.H{
-		"status":     "revoked",
-		"license_id": req.LicenseID,
-	})
+	payload, err := json.Marshal(map[string]string{"license_id": lic.LicenseID, "action": "revoke"})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "revoke transaction serialization failed"})
+		return
+	}
+	queueTx := &Transaction{
+		TxID: fmt.Sprintf("revoke_%s_%d", lic.LicenseID, time.Now().UnixNano()),
+		From: "system", To: lic.UserID, Type: TxLicenseRevoke,
+		Timestamp: time.Now().Unix(), BlockIndex: -1, LicenseID: lic.LicenseID,
+		Payload: string(payload), Synced: false,
+	}
+	if err := db.Transaction(func(txDB *gorm.DB) error {
+		result := txDB.Model(&License{}).
+			Where("license_id = ? AND status = ?", lic.LicenseID, "active").
+			Update("status", "revocation_pending")
+		if result.Error != nil { return result.Error }
+		if result.RowsAffected != 1 { return gorm.ErrRecordNotFound }
+		return txDB.Create(queueTx).Error
+	}); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "revocation could not be queued"})
+		return
+	}
+	addAudit("revoke_license", lic.LicenseID, "revocation pending canonical consensus", c.ClientIP())
+	c.JSON(http.StatusAccepted, gin.H{"status": "revocation_pending", "license_id": lic.LicenseID, "transaction_id": queueTx.TxID})
 }

@@ -209,35 +209,56 @@ func addChainBlock(db *gorm.DB, ownerKey *ecdsa.PrivateKey, txs []ChainTx) (*Cha
 // APPEND A SINGLE TX (creates a block with 1 tx)
 // ═══════════════════════════════════════════════════════════════════
 
-func appendChainTx(db *gorm.DB, ownerKey *ecdsa.PrivateKey, txType string, payloadObj interface{}) (*ChainTx, *ChainBlock, error) {
+func canonicalTransactionFromPayload(txType string, payloadObj interface{}, timestamp int64) (Transaction, error) {
+	var row Transaction
 	payloadBytes, err := json.Marshal(payloadObj)
-	if err != nil {
-		return nil, nil, err
+	if err != nil { return row, err }
+	var fields struct {
+		TxID string `json:"tx_id"`
+		From string `json:"from"`
+		To string `json:"to"`
+		UserID string `json:"user_id"`
+		Amount float64 `json:"amount"`
+		LicenseID string `json:"license_id"`
+		Type string `json:"type"`
+		Payload string `json:"payload"`
+		Timestamp int64 `json:"timestamp"`
 	}
-	payload := string(payloadBytes)
-	ts := time.Now().Unix()
-	txID := fmt.Sprintf("tx_%d_%s", ts, randomHex(6))
-	txHash := computeTxHash(txType, payload, ts)
-	sig, err := signData(ownerKey, []byte(canonicalTxMessage(txType, txID, payload, ts)))
-	if err != nil {
-		return nil, nil, err
+	if err := json.Unmarshal(payloadBytes, &fields); err != nil { return row, err }
+	if timestamp <= 0 { timestamp = time.Now().Unix() }
+	if timestamp > 1000000000000 { timestamp /= 1000000000 }
+	if fields.Timestamp > 0 { timestamp = fields.Timestamp }
+	txID := fields.TxID
+	if txID == "" { txID = fmt.Sprintf("evt_%d_%s", time.Now().UnixNano(), randomHex(6)) }
+	from := fields.From
+	if from == "" { from = "system" }
+	to := fields.To
+	if to == "" { to = fields.UserID }
+	txTypeValue := txType
+	if fields.TxID != "" && fields.Type != "" { txTypeValue = fields.Type }
+	payloadText := string(payloadBytes)
+	if fields.TxID != "" && fields.Payload != "" { payloadText = fields.Payload }
+	row = Transaction{
+		TxID: txID, From: from, To: to, Amount: fields.Amount, Type: txTypeValue,
+		Timestamp: timestamp, BlockIndex: -1, LicenseID: fields.LicenseID,
+		Payload: payloadText, Synced: false,
 	}
+	return row, nil
+}
 
-	tx := ChainTx{
-		TxID:      txID,
-		TxType:    txType,
-		Payload:   payload,
-		TxHash:    txHash,
-		Signature: sig,
-		Timestamp: ts,
+// appendChainTx remains as a compatibility adapter. It queues into the canonical
+// transactions table and never writes an independent chain block.
+func appendChainTx(db *gorm.DB, ownerKey *ecdsa.PrivateKey, txType string, payloadObj interface{}) (*ChainTx, *ChainBlock, error) {
+	if db == nil { return nil, nil, fmt.Errorf("canonical transaction database is nil") }
+	if ownerKey == nil { return nil, nil, fmt.Errorf("USB authority key is locked") }
+	row, err := canonicalTransactionFromPayload(txType, payloadObj, time.Now().Unix())
+	if err != nil { return nil, nil, err }
+	if err := db.Create(&row).Error; err != nil { return nil, nil, err }
+	queued := &ChainTx{
+		TxID: row.TxID, TxType: txType, Payload: row.Payload,
+		TxHash: computeTxHash(txType, row.Payload, row.Timestamp), Timestamp: row.Timestamp,
 	}
-
-	block, err := addChainBlock(db, ownerKey, []ChainTx{tx})
-	if err != nil {
-		return nil, nil, err
-	}
-	tx.BlockNum = block.BlockNum
-	return &tx, block, nil
+	return queued, nil, nil
 }
 
 // ═══════════════════════════════════════════════════════════════════

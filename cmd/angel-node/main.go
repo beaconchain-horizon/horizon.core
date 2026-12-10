@@ -18,12 +18,14 @@ import (
 )
 
 type Tx struct {
-	From      string  `json:"from"`
-	To        string  `json:"to"`
-	Amount    float64 `json:"amount"`
-	LicenseID string  `json:"license_id"`
-	Type      string  `json:"type"`
-	Payload   string  `json:"payload"`
+	TxID        string  `json:"tx_id"`
+	From        string  `json:"from"`
+	To          string  `json:"to"`
+	Amount      float64 `json:"amount"`
+	LicenseID   string  `json:"license_id"`
+	LicenseHash string  `json:"license_hash"`
+	Type        string  `json:"type"`
+	Payload     string  `json:"payload"`
 }
 
 type License struct {
@@ -92,7 +94,7 @@ func main() {
 
 func handleConsensus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	body, _ := io.ReadAll(r.Body)
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 128<<20))
 	var p ConsensusPayload
 	if err := json.Unmarshal(body, &p); err != nil {
 		json.NewEncoder(w).Encode(VoteResponse{Role: role, Vote: "REJECT", Reason: "bad json"})
@@ -141,34 +143,90 @@ func licenseCanonicalMessageForNode(lic License) string {
 	return string(data)
 }
 
+type licenseCommitmentPayload struct {
+	LicenseID string `json:"license_id"`
+	UserID string `json:"user_id"`
+	ProductID string `json:"product_id"`
+	Volume int64 `json:"volume"`
+	LicenseType string `json:"license_type"`
+	Duration int64 `json:"duration"`
+	MerkleRoot string `json:"merkle_root"`
+	WOTSPubKey string `json:"wots_pubkey"`
+	IssuedAt int64 `json:"issued_at"`
+	ExpiresAt int64 `json:"expires_at"`
+	HardwareID string `json:"hardware_id"`
+	Signature string `json:"signature"`
+	WOTSSignature string `json:"wots_signature"`
+}
+func consensusLicenseHash(lic License) (string, error) {
+	p := licenseCommitmentPayload{
+		LicenseID: lic.LicenseID, UserID: lic.UserID, ProductID: lic.ProductID,
+		Volume: lic.Volume, LicenseType: lic.LicenseType, Duration: lic.Duration,
+		MerkleRoot: lic.MerkleRoot, WOTSPubKey: lic.WOTSPubKey,
+		IssuedAt: lic.IssuedAt, ExpiresAt: lic.ExpiresAt, HardwareID: lic.HardwareID,
+		Signature: lic.Signature, WOTSSignature: lic.WOTSSignature,
+	}
+	b, err := json.Marshal(p)
+	if err != nil { return "", err }
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:]), nil
+}
+
 func evaluate(p ConsensusPayload) VoteResponse {
+	if p.TxCount != len(p.Txs) {
+		return VoteResponse{Vote: "REJECT", Reason: "transaction count mismatch"}
+	}
 	switch role {
 	case "Merkle":
-		// 💡 محاسبه دقیق ریاضیات Binary و Ternary
+		licenseMap := make(map[string]*License, len(p.Licenses))
+		for i := range p.Licenses {
+			lic := &p.Licenses[i]
+			if lic.LicenseID == "" { return VoteResponse{Vote: "REJECT", Reason: "license missing ID"} }
+			if _, exists := licenseMap[lic.LicenseID]; exists {
+				return VoteResponse{Vote: "REJECT", Reason: "duplicate license in payload"}
+			}
+			licenseMap[lic.LicenseID] = lic
+		}
+		referenced := make(map[string]bool, len(licenseMap))
+		for _, tx := range p.Txs {
+			if tx.TxID == "" { return VoteResponse{Vote: "REJECT", Reason: "transaction missing TxID"} }
+			if tx.LicenseID == "" {
+				if tx.From != "system" && tx.Type != "CEREMONY" {
+					return VoteResponse{Vote: "REJECT", Reason: "customer transaction missing license_id"}
+				}
+				if tx.LicenseHash != "" { return VoteResponse{Vote: "REJECT", Reason: "license hash without license_id"} }
+				continue
+			}
+			lic, ok := licenseMap[tx.LicenseID]
+			if !ok { return VoteResponse{Vote: "REJECT", Reason: "transaction license missing from block"} }
+			expected, err := consensusLicenseHash(*lic)
+			if err != nil || expected != tx.LicenseHash {
+				return VoteResponse{Vote: "REJECT", Reason: "transaction license commitment mismatch"}
+			}
+			referenced[tx.LicenseID] = true
+		}
+		for licenseID := range licenseMap {
+			if !referenced[licenseID] { return VoteResponse{Vote: "REJECT", Reason: "unreferenced license in block payload"} }
+		}
 		if len(p.Txs) == 0 {
 			zero := strings.Repeat("0", 64)
-			if p.MerkleRoot == zero { return VoteResponse{Vote: "ACCEPT", Reason: "empty block ok"} }
-			return VoteResponse{Vote: "REJECT", Reason: "empty block but merkle non-zero"}
+			if p.MerkleRoot == zero && len(p.Licenses) == 0 { return VoteResponse{Vote: "ACCEPT", Reason: "empty block ok"} }
+			return VoteResponse{Vote: "REJECT", Reason: "empty block commitment mismatch"}
 		}
 		leaves := make([][]byte, len(p.Txs))
 		for i, tx := range p.Txs {
-			// سریالایز کردن تراکنش برای هش کردن
-			b, _ := json.Marshal(tx)
+			b, err := json.Marshal(tx)
+			if err != nil { return VoteResponse{Vote: "REJECT", Reason: "transaction serialization failed"} }
 			h := sha256.Sum256(b)
 			leaves[i] = h[:]
 		}
-		
 		var root string
-		if p.MerkleType == "ternary" {
-			root = ternaryRoot(leaves)
-		} else {
-			root = binaryRoot(leaves)
+		if p.MerkleType == "ternary" { root = ternaryRoot(leaves) } else { root = binaryRoot(leaves) }
+		if root == p.MerkleRoot { return VoteResponse{Vote: "ACCEPT", Reason: "transaction and license commitments verified", Evidence: root[:16]} }
+		if len(root) >= 16 && len(p.MerkleRoot) >= 16 {
+			return VoteResponse{Vote: "REJECT", Reason: "merkle mismatch", Evidence: "want=" + root[:16] + " got=" + p.MerkleRoot[:16]}
 		}
-		
-		if root == p.MerkleRoot {
-			return VoteResponse{Vote: "ACCEPT", Reason: "merkle ok", Evidence: root[:16]}
-		}
-		return VoteResponse{Vote: "REJECT", Reason: "merkle mismatch", Evidence: "want=" + root[:16] + " got=" + p.MerkleRoot[:16]}
+		return VoteResponse{Vote: "REJECT", Reason: "merkle mismatch"}
 
 	case "Hash":
 		h := sha256.New()
@@ -181,73 +239,65 @@ func evaluate(p ConsensusPayload) VoteResponse {
 		return VoteResponse{Vote: "REJECT", Reason: "hash mismatch"}
 
 	case "ECDSA":
-		// ۱. چک اولیه فرمت
-		if len(p.Signature) != 128 { return VoteResponse{Vote: "REJECT", Reason: "sig not 64B hex"} }
-		if len(p.SignerAddr) == 0 { return VoteResponse{Vote: "REJECT", Reason: "no signer"} }
-
-		// ۲. وریفای ریاضی امضا با کلید عمومی Authority
+		if len(p.Signature) != 128 { return VoteResponse{Vote: "REJECT", Reason: "block signature must be 64-byte hex"} }
+		if p.SignerAddr == "" { return VoteResponse{Vote: "REJECT", Reason: "no signer"} }
 		authorityPubKey := "04cf6aaaba8e7a6fddde63a2e2588553dc95503d2de6b2a5c78f4a30a0b91b0aca4d28d06fc1ccbaf730abe1dcda7c29726dab18008353b521c9253c04b1641214"
 		pubBytes, err := hex.DecodeString(authorityPubKey)
-		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid authority pubkey hex"} }
+		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid authority public key"} }
 		pubKey, err := secp256k1.ParsePubKey(pubBytes)
-		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "failed to parse authority pubkey"} }
-
+		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "authority public key parse failed"} }
 		sigBytes, err := hex.DecodeString(p.Signature)
-		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid signature hex"} }
-		var rVal, sVal secp256k1.ModNScalar
-		rVal.SetByteSlice(sigBytes[:32])
-		sVal.SetByteSlice(sigBytes[32:])
-
+		if err != nil || len(sigBytes) != 64 { return VoteResponse{Vote: "REJECT", Reason: "invalid block signature encoding"} }
 		hashBytes, err := hex.DecodeString(p.BlockHash)
-		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid block hash hex"} }
-
-		sig := ecdsa.NewSignature(&rVal, &sVal)
-		if sig.Verify(hashBytes, pubKey) {
-			// ۳. چک امضای لایسنس‌های داخل بلاک
-			for _, lic := range p.Licenses {
-				if lic.Signature == "" {
-					return VoteResponse{Vote: "REJECT", Reason: "license has no signature: " + lic.LicenseID}
-				}
-				// بازسازی پیام لایسنس (دقیقاً مثل admin.go)
-				canonicalMsg := licenseCanonicalMessageForNode(lic)
-				hash := sha256.Sum256([]byte(canonicalMsg))
-				licSigBytes, _ := hex.DecodeString(lic.Signature[:128])
-				
-				var rLic, sLic secp256k1.ModNScalar
-				rLic.SetByteSlice(licSigBytes[:32])
-				sLic.SetByteSlice(licSigBytes[32:])
-				
-				licSig := ecdsa.NewSignature(&rLic, &sLic)
-				if !licSig.Verify(hash[:], pubKey) {
-					return VoteResponse{Vote: "REJECT", Reason: "license signature invalid: " + lic.LicenseID}
-				}
-				// [PQC] WOTS+ Verification
-				if lic.WOTSSignature != "" && lic.WOTSPubKey != "" {
-					wotsCanonical := licenseCanonicalMessageForNode(lic)
-					wotsHash := sha256.Sum256([]byte(wotsCanonical))
-					wotsSig, _ := hex.DecodeString(lic.WOTSSignature)
-					parts := strings.Split(lic.WOTSPubKey, ":")
-					if len(parts) == 5 {
-						pubBytes, _ := hex.DecodeString(parts[0])
-						seedBytes, _ := hex.DecodeString(parts[1])
-						layer, _ := strconv.Atoi(parts[2])
-						tree, _ := strconv.Atoi(parts[3])
-						index, _ := strconv.Atoi(parts[4])
-						addr := rfc8391.NewOTSAddress(uint32(layer), uint64(tree), uint32(index))
-						pk, err := rfc8391.NewPublicKey(pubBytes, seedBytes, addr)
-						if err == nil && pk.Verify(wotsHash[:], wotsSig) {
-							// Valid
-						} else {
-							return VoteResponse{Vote: "REJECT", Reason: "license WOTS+ invalid: " + lic.LicenseID}
-						}
-					} else {
-						return VoteResponse{Vote: "REJECT", Reason: "license WOTS+ malformed pubkey: " + lic.LicenseID}
-					}
-				}
-			}
-			return VoteResponse{Vote: "ACCEPT", Reason: "ECDSA signature mathematically verified (block + licenses)"}
+		if err != nil || len(hashBytes) != sha256.Size { return VoteResponse{Vote: "REJECT", Reason: "invalid block hash encoding"} }
+		var rVal, sVal secp256k1.ModNScalar
+		if rVal.SetByteSlice(sigBytes[:32]) || sVal.SetByteSlice(sigBytes[32:]) {
+			return VoteResponse{Vote: "REJECT", Reason: "block signature scalar overflow"}
 		}
-		return VoteResponse{Vote: "REJECT", Reason: "ECDSA signature INVALID"}
+		sig := ecdsa.NewSignature(&rVal, &sVal)
+		if !sig.Verify(hashBytes, pubKey) { return VoteResponse{Vote: "REJECT", Reason: "block signature invalid"} }
+		for _, lic := range p.Licenses {
+			if len(lic.Signature) != 128 { return VoteResponse{Vote: "REJECT", Reason: "license signature must be 64-byte hex: " + lic.LicenseID} }
+			licSigBytes, err := hex.DecodeString(lic.Signature)
+			if err != nil || len(licSigBytes) != 64 { return VoteResponse{Vote: "REJECT", Reason: "invalid license signature encoding: " + lic.LicenseID} }
+			canonicalMsg := licenseCanonicalMessageForNode(lic)
+			licHash := sha256.Sum256([]byte(canonicalMsg))
+			var rLic, sLic secp256k1.ModNScalar
+			if rLic.SetByteSlice(licSigBytes[:32]) || sLic.SetByteSlice(licSigBytes[32:]) {
+				return VoteResponse{Vote: "REJECT", Reason: "license signature scalar overflow: " + lic.LicenseID}
+			}
+			licSig := ecdsa.NewSignature(&rLic, &sLic)
+			if !licSig.Verify(licHash[:], pubKey) {
+				return VoteResponse{Vote: "REJECT", Reason: "license ECDSA signature invalid: " + lic.LicenseID}
+			}
+			if lic.WOTSSignature == "" || lic.WOTSPubKey == "" {
+				return VoteResponse{Vote: "REJECT", Reason: "license missing required WOTS+ signature: " + lic.LicenseID}
+			}
+			wotsHash := sha256.Sum256([]byte(canonicalMsg))
+			wotsSig, err := hex.DecodeString(lic.WOTSSignature)
+			if err != nil || len(wotsSig) == 0 {
+				return VoteResponse{Vote: "REJECT", Reason: "invalid WOTS+ signature encoding: " + lic.LicenseID}
+			}
+			parts := strings.Split(lic.WOTSPubKey, ":")
+			if len(parts) != 5 { return VoteResponse{Vote: "REJECT", Reason: "malformed WOTS+ public key: " + lic.LicenseID} }
+			wotsPub, err := hex.DecodeString(parts[0])
+			if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid WOTS+ public key: " + lic.LicenseID} }
+			seedBytes, err := hex.DecodeString(parts[1])
+			if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid WOTS+ public seed: " + lic.LicenseID} }
+			layer, err := strconv.ParseUint(parts[2], 10, 32)
+			if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid WOTS+ layer: " + lic.LicenseID} }
+			tree, err := strconv.ParseUint(parts[3], 10, 64)
+			if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid WOTS+ tree: " + lic.LicenseID} }
+			index, err := strconv.ParseUint(parts[4], 10, 32)
+			if err != nil { return VoteResponse{Vote: "REJECT", Reason: "invalid WOTS+ index: " + lic.LicenseID} }
+			addr := rfc8391.NewOTSAddress(uint32(layer), tree, uint32(index))
+			wotsPK, err := rfc8391.NewPublicKey(wotsPub, seedBytes, addr)
+			if err != nil || !wotsPK.Verify(wotsHash[:], wotsSig) {
+				return VoteResponse{Vote: "REJECT", Reason: "license WOTS+ signature invalid: " + lic.LicenseID}
+			}
+		}
+		return VoteResponse{Vote: "ACCEPT", Reason: "block ECDSA and every license dual signature verified"}
+
 	case "Type":
 		if p.MerkleType != "binary" && p.MerkleType != "ternary" {
 			return VoteResponse{Vote: "REJECT", Reason: "bad type: " + p.MerkleType}
@@ -262,7 +312,7 @@ func evaluate(p ConsensusPayload) VoteResponse {
 		}
 		usageThisBlock := make(map[string]int64)
 		for _, tx := range p.Txs {
-			if tx.Type == "CEREMONY" { continue }
+			if tx.Type == "CEREMONY" || tx.From == "system" { continue }
 			if tx.LicenseID == "" { return VoteResponse{Vote: "REJECT", Reason: "tx missing license_id"} }
 			usageThisBlock[tx.LicenseID]++
 		}

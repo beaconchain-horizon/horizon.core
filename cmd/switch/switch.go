@@ -528,25 +528,6 @@ func createTxHandler(c *gin.Context) {
 	}
 	queueTransaction(tx)
 
-	// append transaction batch to blockchain chain
-	stateMutex.RLock()
-	chainTxKey := unlockedKey
-	stateMutex.RUnlock()
-	if chainTxKey != nil {
-		batchPayload := map[string]interface{}{
-			"tx_id":  txID,
-			"from":   req.From,
-			"to":     req.To,
-			"amount": req.Amount,
-			"type":   req.Type,
-		}
-		if chTx, _, err := appendChainTx(db, chainTxKey, TxBatch, batchPayload); err != nil {
-			log.Printf("⚠️  chain: tx append failed: %v", err)
-		} else {
-			log.Printf("⛓  tx %s appended in block #%d", txID, chTx.BlockNum)
-		}
-	}
-
 	addAudit("TX_CREATED", txID, fmt.Sprintf("from=%s to=%s amount=%.2f", req.From, req.To, req.Amount), c.ClientIP())
 
 	newFrom := ledger.GetBalance(req.From)
@@ -574,151 +555,201 @@ func listTxHandler(c *gin.Context) {
 
 func mineBlockHandler(c *gin.Context) {
 	if err := validateMainBlockChainForWrite(db); err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "block production paused by canonical v1.4 safety gate", "reason": err.Error()})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "block production paused by canonical chain safety gate", "reason": err.Error()})
 		return
 	}
 	var txs []Transaction
-	if err := db.Where("synced = ?", false).Limit(5000).Find(&txs).Error; err != nil {
-		c.JSON(500, gin.H{"error": "db error fetching txs"})
+	if err := db.Where("synced = ?", false).Order("created_at ASC").Limit(5000).Find(&txs).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "db error fetching pending transactions"})
 		return
 	}
 	if len(txs) == 0 {
-		c.JSON(400, gin.H{"error": "no pending transactions"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "no pending transactions"})
 		return
 	}
-
+	licenseIDs := make([]string, 0, len(txs))
+	seenIDs := make(map[string]bool)
+	for _, tx := range txs {
+		if tx.TxID == "" {
+			c.JSON(http.StatusConflict, gin.H{"error": "pending transaction has no TxID"})
+			return
+		}
+		if tx.LicenseID == "" && tx.From != "system" && tx.Type != "CEREMONY" {
+			c.JSON(http.StatusConflict, gin.H{"error": "customer transaction has no explicit license_id", "tx_id": tx.TxID})
+			return
+		}
+		if tx.LicenseID != "" && !seenIDs[tx.LicenseID] {
+			seenIDs[tx.LicenseID] = true
+			licenseIDs = append(licenseIDs, tx.LicenseID)
+		}
+	}
 	var licenses []License
-	if err := db.Where("status = ?", "active").Find(&licenses).Error; err != nil {
-		c.JSON(500, gin.H{"error": "db error fetching licenses"})
-		return
+	if len(licenseIDs) > 0 {
+		if err := db.Where("license_id IN ?", licenseIDs).Find(&licenses).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "db error fetching referenced licenses"})
+			return
+		}
 	}
-
-	var consTxs []ConsensusTx
-	for _, t := range txs {
-		licID := t.LicenseID
-		if licID == "" {
-			for _, l := range licenses {
-				if l.UserID == t.From {
-					licID = l.LicenseID
-					break
+	licenseByID := make(map[string]License, len(licenses))
+	for _, lic := range licenses { licenseByID[lic.LicenseID] = lic }
+	consTxs := make([]ConsensusTx, 0, len(txs))
+	consLicenses := make([]ConsensusLicense, 0, len(licenses))
+	seenLicensePayload := make(map[string]bool)
+	for _, tx := range txs {
+		consTx := ConsensusTx{
+			TxID: tx.TxID, From: tx.From, To: tx.To, Amount: tx.Amount,
+			LicenseID: tx.LicenseID, Type: tx.Type, Payload: tx.Payload,
+		}
+		if tx.LicenseID != "" {
+			lic, ok := licenseByID[tx.LicenseID]
+			if !ok {
+				c.JSON(http.StatusConflict, gin.H{"error": "transaction references missing license", "tx_id": tx.TxID, "license_id": tx.LicenseID})
+				return
+			}
+			switch tx.Type {
+			case TxLicenseIssue, TxLicenseRenew:
+				if lic.Status != "pending" {
+					c.JSON(http.StatusConflict, gin.H{"error": "license issuance/renewal is not pending", "license_id": lic.LicenseID})
+					return
+				}
+			case TxLicenseRevoke:
+				if lic.Status != "revocation_pending" {
+					c.JSON(http.StatusConflict, gin.H{"error": "license revocation is not pending", "license_id": lic.LicenseID})
+					return
+				}
+			default:
+				if tx.From != "system" && lic.Status != "active" {
+					c.JSON(http.StatusPaymentRequired, gin.H{"error": "license is not active", "license_id": lic.LicenseID})
+					return
 				}
 			}
-			if licID == "" && len(licenses) > 0 {
-				licID = licenses[0].LicenseID
+			consLic := ConsensusLicense{
+				LicenseID: lic.LicenseID, UserID: lic.UserID, ProductID: lic.ProductID,
+				Volume: int64(lic.Volume), Used: int64(lic.Used), Duration: int64(lic.Duration),
+				LicenseType: lic.LicenseType, IssuedAt: lic.IssuedAt, ExpiresAt: lic.ExpiresAt,
+				HardwareID: lic.HardwareID, Status: lic.Status, Signature: lic.Signature,
+				MerkleRoot: lic.MerkleRoot, WOTSSignature: lic.WOTSSignature, WOTSPubKey: lic.WOTSPubKey,
+			}
+			licenseHash, err := ConsensusLicenseHash(consLic)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "license commitment failed"})
+				return
+			}
+			consTx.LicenseHash = licenseHash
+			if !seenLicensePayload[lic.LicenseID] {
+				seenLicensePayload[lic.LicenseID] = true
+				consLicenses = append(consLicenses, consLic)
 			}
 		}
-		consTxs = append(consTxs, ConsensusTx{From: t.From, To: t.To, Amount: t.Amount, LicenseID: licID, Type: t.Type, Payload: t.Payload})
+		consTxs = append(consTxs, consTx)
 	}
-
-	var consLicenses []ConsensusLicense
-	for _, l := range licenses {
-		consLicenses = append(consLicenses, ConsensusLicense{LicenseID: l.LicenseID, UserID: l.UserID, ProductID: l.ProductID, Volume: int64(l.Volume), Used: int64(l.Used), Duration: int64(l.Duration), IssuedAt: l.IssuedAt, ExpiresAt: l.ExpiresAt, Status: l.Status, Signature: l.Signature, MerkleRoot: l.MerkleRoot, WOTSSignature: l.WOTSSignature, WOTSPubKey: l.WOTSPubKey})
-	}
-
 	var lastBlock Block
-	db.Order("block_num desc").First(&lastBlock)
-	prevHash := "genesis"
-	blockNum := 0
-	if lastBlock.BlockNum >= 0 {
-		prevHash = lastBlock.Hash
-		blockNum = lastBlock.BlockNum + 1
+	if err := db.Order("block_num DESC").First(&lastBlock).Error; err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "canonical Genesis/head unavailable"})
+		return
 	}
-
+	blockNum := lastBlock.BlockNum + 1
 	ts := time.Now().Unix()
-
 	leaves := make([][]byte, len(consTxs))
 	for i, tx := range consTxs {
-		b, _ := json.Marshal(tx)
+		b, err := json.Marshal(tx)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "transaction commitment serialization failed"})
+			return
+		}
 		h := sha256.Sum256(b)
 		leaves[i] = h[:]
 	}
-
-	merkleRoot := ""
-	if len(leaves) > 0 {
-		level := make([][]byte, len(leaves))
-		for i, l := range leaves {
-			level[i] = l
+	level := leaves
+	for len(level) > 1 {
+		next := make([][]byte, 0, (len(level)+1)/2)
+		for i := 0; i < len(level); i += 2 {
+			left, right := level[i], level[i]
+			if i+1 < len(level) { right = level[i+1] }
+			h := sha256.New()
+			h.Write(left)
+			h.Write(right)
+			next = append(next, h.Sum(nil))
 		}
-		for len(level) > 1 {
-			next := make([][]byte, 0, (len(level)+1)/2)
-			for i := 0; i < len(level); i += 2 {
-				a := level[i]
-				b := a
-				if i+1 < len(level) {
-					b = level[i+1]
-				}
-				h := sha256.New()
-				h.Write(a)
-				h.Write(b)
-				next = append(next, h.Sum(nil))
-			}
-			level = next
-		}
-		merkleRoot = hex.EncodeToString(level[0])
-	} else {
-		merkleRoot = strings.Repeat("0", 64)
+		level = next
 	}
-
+	merkleRoot := hex.EncodeToString(level[0])
 	h := sha256.New()
-	h.Write([]byte(prevHash))
+	h.Write([]byte(lastBlock.Hash))
 	h.Write([]byte(merkleRoot))
 	h.Write([]byte(fmt.Sprintf("%d", ts)))
 	h.Write([]byte(fmt.Sprintf("%d", len(consTxs))))
 	blockHash := hex.EncodeToString(h.Sum(nil))
-
-	var sigHex, signerAddr string
 	stateMutex.RLock()
 	key := unlockedKey
 	stateMutex.RUnlock()
-
-	if key != nil {
-		hashB, _ := hex.DecodeString(blockHash)
-		sig, err := authority.SignECDSAHash(key, hashB)
-		if err == nil {
-			sigHex = hex.EncodeToString(sig)
-			signerAddr = "0x" + hex.EncodeToString(key.PublicKey.X.Bytes())
-		}
-	} else {
-		c.JSON(400, gin.H{"error": "key not unlocked"})
+	if key == nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "USB authority key is locked"})
 		return
 	}
-
+	hashBytes, err := hex.DecodeString(blockHash)
+	if err != nil || len(hashBytes) != sha256.Size {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "invalid block hash encoding"})
+		return
+	}
+	sig, err := authority.SignECDSAHash(key, hashBytes)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "block signing failed"})
+		return
+	}
+	sigHex := hex.EncodeToString(sig)
+	signerAddr := publicAddressFromKey(key)
 	blockLicID := fmt.Sprintf("BLOCK-LIC-%d-%d", blockNum, ts)
 	payload := ConsensusPayload{
-		BlockLicenseID: blockLicID,
-		BlockNumber:    uint64(blockNum), BlockHash: blockHash, PrevHash: prevHash,
-		MerkleRoot: merkleRoot, MerkleType: "binary", Timestamp: ts, TxCount: len(consTxs),
+		BlockLicenseID: blockLicID, BlockNumber: uint64(blockNum),
+		BlockHash: blockHash, PrevHash: lastBlock.Hash, MerkleRoot: merkleRoot,
+		MerkleType: "binary", Timestamp: ts, TxCount: len(consTxs),
 		Signature: sigHex, SignerAddr: signerAddr, Licenses: consLicenses, Txs: consTxs,
 	}
-
 	accepted, votes, err := RequestConsensus(payload)
 	if err != nil || !accepted {
-		c.JSON(402, gin.H{"error": "consensus rejected", "votes": votes, "reason": fmt.Sprintf("%v", err)})
+		c.JSON(http.StatusConflict, gin.H{"error": "consensus rejected", "votes": votes, "reason": fmt.Sprintf("%v", err)})
 		return
 	}
-
 	newBlock := Block{
-		BlockLicenseID: blockLicID,
-		BlockNum:       blockNum, Timestamp: ts, PrevHash: prevHash, Hash: blockHash,
-		MerkleRoot: merkleRoot, MerkleAlgo: "v1", TxCount: len(txs),
+		BlockLicenseID: blockLicID, BlockNum: blockNum, Timestamp: ts,
+		PrevHash: lastBlock.Hash, Hash: blockHash, MerkleRoot: merkleRoot,
+		MerkleAlgo: "v1", TxCount: len(txs),
 		CreatedAt: time.Now(), Signature: sigHex, SignerAddr: signerAddr,
 	}
-	if err := db.Create(&newBlock).Error; err != nil {
-		c.JSON(500, gin.H{"error": "failed to save block"})
-		return
-	}
-
-	for _, t := range txs {
-		db.Model(&t).Updates(map[string]interface{}{"synced": true, "block_index": blockNum})
-		for i := range licenses {
-			if licenses[i].UserID == t.From {
-				_ = licenses[i] // used tracked on acceptance
+	commitErr := db.Transaction(func(txDB *gorm.DB) error {
+		if err := txDB.Create(&newBlock).Error; err != nil { return err }
+		for _, tx := range txs {
+			result := txDB.Model(&Transaction{}).
+				Where("tx_id = ? AND synced = ?", tx.TxID, false).
+				Updates(map[string]interface{}{"synced": true, "block_index": blockNum})
+			if result.Error != nil { return result.Error }
+			if result.RowsAffected != 1 { return fmt.Errorf("transaction %s was no longer pending", tx.TxID) }
+			switch tx.Type {
+			case TxLicenseIssue:
+				result := txDB.Model(&License{}).
+					Where("license_id = ? AND status = ?", tx.LicenseID, "pending").
+					Update("status", "active")
+				if result.Error != nil { return result.Error }
+				if result.RowsAffected != 1 { return fmt.Errorf("license %s could not be activated", tx.LicenseID) }
+			case TxLicenseRevoke:
+				result := txDB.Model(&License{}).
+					Where("license_id = ? AND status = ?", tx.LicenseID, "revocation_pending").
+					Update("status", "revoked")
+				if result.Error != nil { return result.Error }
+				if result.RowsAffected != 1 { return fmt.Errorf("license %s could not be revoked", tx.LicenseID) }
 			}
 		}
+		return nil
+	})
+	if commitErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "atomic block commit failed", "reason": commitErr.Error()})
+		return
 	}
-
-	c.JSON(200, gin.H{"status": "mined", "block_num": blockNum, "hash": blockHash, "tx_count": len(txs), "votes": votes})
+	checkLicenseNow()
+	c.JSON(http.StatusOK, gin.H{"status": "mined", "block_num": blockNum, "hash": blockHash, "tx_count": len(txs), "votes": votes})
 }
+
 
 func listBlocksHandler(c *gin.Context) {
 	var blocks []Block
@@ -732,75 +763,16 @@ func listBlocksHandler(c *gin.Context) {
 // ============ LICENSES ============
 
 func saveLicenseHandler(c *gin.Context) {
-	var req struct {
-		LicenseID  string `json:"license_id" binding:"required"`
-		UserID     string `json:"user_id" binding:"required"`
-		ProductID  string `json:"product_id"`
-		Volume     int    `json:"volume"`
-		Duration   int    `json:"duration"`
-		MerkleRoot string `json:"merkle_root"`
-		Signature  string `json:"signature" binding:"required"`
-		SignedData string `json:"signed_data" binding:"required"`
-		HardwareID string `json:"hardware_id"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	stateMutex.RLock()
+	usbUnlocked := unlockedKey != nil
+	stateMutex.RUnlock()
+	if !usbUnlocked {
+		c.JSON(http.StatusForbidden, gin.H{"error": "USB authority key is locked"})
 		return
 	}
-
-	var sd map[string]interface{}
-	json.Unmarshal([]byte(req.SignedData), &sd)
-
-	var issuedAt, expiresAt int64
-	var duration int
-	var merkleRoot, hardwareID string
-
-	if val, ok := sd["issued_at"].(float64); ok {
-		issuedAt = int64(val)
-	}
-	if val, ok := sd["expires_at"].(float64); ok {
-		expiresAt = int64(val)
-	}
-	if val, ok := sd["duration"].(float64); ok {
-		duration = int(val)
-	}
-	if val, ok := sd["merkle_root"].(string); ok {
-		merkleRoot = val
-	}
-	if val, ok := sd["hardware_id"].(string); ok {
-		hardwareID = val
-	}
-
-	if merkleRoot == "" {
-		merkleRoot = req.MerkleRoot
-	}
-	if hardwareID == "" {
-		hardwareID = req.HardwareID
-	}
-
-	lic := &License{
-		LicenseID:  req.LicenseID,
-		UserID:     req.UserID,
-		ProductID:  req.ProductID,
-		Volume:     req.Volume,
-		Duration:   duration,
-		MerkleRoot: merkleRoot,
-		IssuedAt:   issuedAt,
-		ExpiresAt:  expiresAt,
-		Status:     "active",
-		HardwareID: hardwareID,
-		Signature:  req.Signature,
-	}
-
-	if err := db.Create(lic).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "save failed: " + err.Error()})
-		return
-	}
-
-	log.Printf("License saved: %s", lic.LicenseID)
-	go checkLicenseNow()
-	c.JSON(http.StatusCreated, lic)
+	c.JSON(http.StatusGone, gin.H{"error": "external license import is disabled until a signed dual-signature import envelope is implemented"})
 }
+
 
 func listLicensesHandler(c *gin.Context) {
 	var licenses []License

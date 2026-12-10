@@ -28,7 +28,7 @@ func bnplAnchorHandler(c *gin.Context) {
 		return
 	}
 
-	tx, block, err := appendChainTx(db, key, TxBNPLAnchor, payload)
+	tx, _, err := appendChainTx(db, key, TxBNPLAnchor, payload)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -38,6 +38,6 @@ func bnplAnchorHandler(c *gin.Context) {
 		"ok":      true,
 		"tx_id":   tx.TxID,
 		"tx_hash": tx.TxHash,
-		"block":   block,
+		"status":  "queued_for_consensus",
 	})
 }

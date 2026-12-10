@@ -157,113 +157,15 @@ func requestRenewalHandler(c *gin.Context) {
 // POST /api/v1/license/renew/confirm
 // Body: {"invoice_id": "...", "payment_ref": "..."}
 func confirmRenewalHandler(c *gin.Context) {
-	var req struct {
-		InvoiceID  string `json:"invoice_id" binding:"required"`
-		PaymentRef string `json:"payment_ref"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Find the invoice
-	var inv Invoice
-	if err := db.Where("invoice_id = ?", req.InvoiceID).First(&inv).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "invoice not found"})
-		return
-	}
-
-	if inv.Status == "paid" {
-		c.JSON(http.StatusConflict, gin.H{"error": "invoice already paid"})
-		return
-	}
-
-	if inv.Status != "pending" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invoice is not pending"})
-		return
-	}
-
-	// Find the old license
-	var oldLic License
-	if err := db.Where("license_id = ?", inv.LicenseID).First(&oldLic).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "original license not found"})
-		return
-	}
-
-	// Check key
 	stateMutex.RLock()
-	key := unlockedKey
+	usbUnlocked := unlockedKey != nil
 	stateMutex.RUnlock()
-
-	if key == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "key is locked"})
+	if !usbUnlocked {
+		c.JSON(http.StatusForbidden, gin.H{"error": "USB authority key is locked"})
 		return
 	}
-
-	// Create new license
-	now := time.Now().Unix()
-	newLicID := nextLicenseID(oldLic.LicenseID)
-
-	newLic := &License{
-		LicenseID:  newLicID,
-		UserID:     oldLic.UserID,
-		ProductID:  oldLic.ProductID,
-		Volume:     oldLic.Volume,
-		Duration:   inv.DurationH,
-		MerkleRoot: oldLic.MerkleRoot,
-		IssuedAt:   now,
-		ExpiresAt:  now + int64(inv.DurationH)*3600,
-		Status:     "active",
-		HardwareID: oldLic.HardwareID,
-	}
-
-	msg := licenseCanonicalMessage(newLic)
-	sig, err := signData(key, []byte(msg))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "sign failed: " + err.Error()})
-		return
-	}
-	newLic.Signature = sig
-
-	// Mark old license as expired
-	if err := db.Model(&License{}).
-		Where("license_id = ?", oldLic.LicenseID).
-		Update("status", "expired").Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Save new license
-	if err := db.Create(newLic).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Mark invoice as paid
-	if err := db.Model(&Invoice{}).
-		Where("invoice_id = ?", inv.InvoiceID).
-		Updates(map[string]interface{}{
-			"status":      "paid",
-			"payment_ref": req.PaymentRef,
-			"paid_at":     now,
-		}).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	addAudit("renew_confirm", newLicID,
-		fmt.Sprintf("invoice=%s payment=%s", inv.InvoiceID, req.PaymentRef),
-		c.ClientIP())
-
-	// Re-check license state immediately
-	go checkLicenseNow()
-
-	c.JSON(http.StatusOK, gin.H{
-		"status":         "renewed",
-		"old_license_id": oldLic.LicenseID,
-		"new_license":    newLic,
-		"invoice_id":     inv.InvoiceID,
+	c.JSON(http.StatusGone, gin.H{
+		"error": "renewal issuance is paused until WOTS+ dual-signing and canonical consensus finalization are enabled",
 	})
 }
 

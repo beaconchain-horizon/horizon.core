@@ -1,9 +1,6 @@
 package main
 
 import (
-	"crypto/ecdsa"
-	"encoding/json"
-	"fmt"
 	"log"
 	"runtime"
 	"sync"
@@ -123,14 +120,11 @@ func (b *ChainBatcher) SubmitBatch(txType string, payloads []interface{}) {
 }
 
 func (b *ChainBatcher) Flush() {
-	// DEBUG
+	if b == nil || b.db == nil { return }
 	stateMutex.RLock()
-	key := unlockedKey
+	usbUnlocked := unlockedKey != nil
 	stateMutex.RUnlock()
-	if key == nil {
-		return
-	}
-
+	if !usbUnlocked { return }
 	b.mu.Lock()
 	if len(b.queue) == 0 {
 		b.mu.Unlock()
@@ -139,88 +133,31 @@ func (b *ChainBatcher) Flush() {
 	pending := b.queue
 	b.queue = nil
 	b.mu.Unlock()
-
-	txs := b.signParallel(key, pending)
-	if len(txs) == 0 {
-		return
-	}
-
-	block, err := addChainBlock(b.db, key, txs)
-	if err != nil {
-		log.Printf("⚠️  batcher flush failed: %v", err)
-		b.mu.Lock()
-		for _, t := range pending {
-			b.queue = append(b.queue, t)
+	rows := make([]Transaction, 0, len(pending))
+	for _, item := range pending {
+		row, err := canonicalTransactionFromPayload(item.TxType, item.Payload, item.Timestamp)
+		if err != nil {
+			log.Printf("canonical batch conversion failed: %v", err)
+			b.mu.Lock()
+			b.queue = append(pending, b.queue...)
+			b.mu.Unlock()
+			return
 		}
+		rows = append(rows, row)
+	}
+	if err := b.db.Transaction(func(txDB *gorm.DB) error {
+		return txDB.CreateInBatches(&rows, 1000).Error
+	}); err != nil {
+		log.Printf("canonical batch enqueue failed: %v", err)
+		b.mu.Lock()
+		b.queue = append(pending, b.queue...)
 		b.mu.Unlock()
 		return
 	}
-
 	b.mu.Lock()
-	b.totalFlushed += int64(len(txs))
-	b.totalBlocks++
+	b.totalFlushed += int64(len(rows))
 	b.mu.Unlock()
-	log.Printf("⛓  batcher: %d txs → block #%d", len(txs), block.BlockNum)
-}
-
-// signParallel — OPTIMIZED: no per-tx ECDSA.
-// The block signature (in addChainBlock) covers all txs via merkle root.
-// Per-tx signature would be redundant (10x-100x slower).
-// Standard blockchain model: block signature is authoritative.
-func (b *ChainBatcher) signParallel(key *ecdsa.PrivateKey, pending []PendingTx) []ChainTx {
-	n := len(pending)
-	result := make([]ChainTx, n)
-	var wg sync.WaitGroup
-	var idx int64
-	var mu sync.Mutex
-	workers := b.cfg.SignWorkers
-	if workers > n {
-		workers = n
-	}
-	if workers < 1 {
-		workers = 1
-	}
-
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				mu.Lock()
-				i := int(idx)
-				idx++
-				mu.Unlock()
-				if i >= n {
-					return
-				}
-				p := pending[i]
-				payloadBytes, err := json.Marshal(p.Payload)
-				if err != nil {
-					continue
-				}
-				payloadStr := string(payloadBytes)
-				txID := fmt.Sprintf("tx_%d_%d_%s", p.Timestamp, i, randomHex(4))
-				txHash := computeTxHash(p.TxType, payloadStr, p.Timestamp)
-				result[i] = ChainTx{
-					TxID:      txID,
-					TxType:    p.TxType,
-					Payload:   payloadStr,
-					TxHash:    txHash,
-					Signature: "",
-					Timestamp: p.Timestamp,
-				}
-			}
-		}()
-	}
-	wg.Wait()
-
-	out := make([]ChainTx, 0, n)
-	for _, t := range result {
-		if t.TxID != "" {
-			out = append(out, t)
-		}
-	}
-	return out
+	log.Printf("canonical batcher: %d transactions queued for consensus", len(rows))
 }
 
 func (b *ChainBatcher) Stats() map[string]int64 {
