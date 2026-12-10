@@ -1,9 +1,6 @@
 package main
 
 import (
-	"horizon-core/internal/crypto/wots/rfc8391"
-	"horizon-core/internal/chain"
-	"crypto/sha256"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -258,30 +255,11 @@ func adminIssueLicenseHandler(c *gin.Context) {
 		IssuedAt: now, ExpiresAt: now + int64(req.Duration)*86400,
 		Status: "pending", LicenseType: req.LicenseType,
 	}
-	if err := db.AutoMigrate(&chain.OTSState{}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS state migration failed"})
-		return
-	}
-	var otsState chain.OTSState
-	var currentIndex uint32
-	if err := db.Transaction(func(txDB *gorm.DB) error {
-		if err := txDB.FirstOrCreate(&otsState, chain.OTSState{ID: 1}).Error; err != nil { return err }
-		currentIndex = otsState.NextIndex
-		otsState.NextIndex++
-		return txDB.Save(&otsState).Error
-	}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "OTS state update failed"})
-		return
-	}
-	addr := rfc8391.NewOTSAddress(0, 0, currentIndex)
-	sk, pk, err := rfc8391.GenerateKeyPair(rand.Reader, addr)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ key generation failed"})
-		return
-	}
-	defer sk.Destroy()
-	lic.WOTSPubKey = fmt.Sprintf("%s:%s:%d:%d:%d",
-		hex.EncodeToString(pk.Bytes()), hex.EncodeToString(pk.PublicSeed()), 0, 0, currentIndex)
+	// Experimental WOTS+ signing remains disabled in production until its
+	// rollback-resistant USB-backed one-time secret lifecycle is audited.
+	lic.WOTSSignature = ""
+	lic.WOTSPubKey = ""
+
 	if lic.MerkleRoot == "" { lic.MerkleRoot = licenseMerkleRoot(lic) }
 	msg := licenseCanonicalMessage(lic)
 	sig, err := signData(key, []byte(msg))
@@ -290,13 +268,7 @@ func adminIssueLicenseHandler(c *gin.Context) {
 		return
 	}
 	lic.Signature = sig
-	msgHash := sha256.Sum256([]byte(msg))
-	wotsSig, err := sk.SignOnce(msgHash[:])
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "WOTS+ signing failed"})
-		return
-	}
-	lic.WOTSSignature = hex.EncodeToString(wotsSig)
+
 	licensePayload, err := json.Marshal(lic)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "license serialization failed"})

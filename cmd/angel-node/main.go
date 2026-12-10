@@ -270,8 +270,13 @@ func evaluate(p ConsensusPayload) VoteResponse {
 			if !licSig.Verify(licHash[:], pubKey) {
 				return VoteResponse{Vote: "REJECT", Reason: "license ECDSA signature invalid: " + lic.LicenseID}
 			}
+			if lic.WOTSSignature == "" && lic.WOTSPubKey == "" {
+				// Production WOTS+ issuance remains quarantined pending audited
+				// rollback-resistant USB-backed one-time secret storage.
+				continue
+			}
 			if lic.WOTSSignature == "" || lic.WOTSPubKey == "" {
-				return VoteResponse{Vote: "REJECT", Reason: "license missing required WOTS+ signature: " + lic.LicenseID}
+				return VoteResponse{Vote: "REJECT", Reason: "partial WOTS+ signature envelope: " + lic.LicenseID}
 			}
 			wotsHash := sha256.Sum256([]byte(canonicalMsg))
 			wotsSig, err := hex.DecodeString(lic.WOTSSignature)
