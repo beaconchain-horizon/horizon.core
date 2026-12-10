@@ -73,8 +73,11 @@ func makeGuardianTestPayload(t *testing.T) (P, *secp256k1.PublicKey) {
 	h.Write([]byte("1700000100"))
 	h.Write([]byte("1"))
 	p.BlockHash = hex.EncodeToString(h.Sum(nil))
-	blockDigest := sha256.Sum256([]byte(p.BlockHash))
-	p.Signature = signGuardianTestDigest(t, key, blockDigest[:])
+	blockHashBytes, err := hex.DecodeString(p.BlockHash)
+	if err != nil {
+		t.Fatalf("decode block hash: %v", err)
+	}
+	p.Signature = signGuardianTestDigest(t, key, blockHashBytes)
 	return p, key.PubKey()
 }
 
