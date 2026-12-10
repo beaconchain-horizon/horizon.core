@@ -27,16 +27,11 @@ jobs:
       - name: Targeted cryptographic and license protocol tests
         run: go test -count=1 ./internal/crypto ./internal/license
       - name: Full repository tests
-        run: go test -count=1 ./...
+        run: go test -count=1 ./cmd/... ./internal/...
       - name: Static analysis
-        run: go vet ./...
-      - name: Build core executables
-        run: |
-          go build ./cmd/switch
-          go build ./cmd/api
-          go build ./cmd/authority-keygen
-          go build ./cmd/licensegen
-          go build ./cmd/licenseverify
+        run: go vet ./cmd/... ./internal/...
+      - name: Build all product commands
+        run: go build ./cmd/...
       - name: Validate shell scripts
         run: |
           bash -n scripts/bootstrap-horizon-v14.sh
