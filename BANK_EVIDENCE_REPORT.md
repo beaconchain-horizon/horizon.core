@@ -245,3 +245,12 @@ Three evidence layers, honestly separated:
 
 **HORIZON CORE — A Protocol, Not a Product.**
 *Evidence Report | v1.5-pq-secure2 | 2026-12-06*
+
+## Security Audit Hardening (2026-12-10)
+Following an independent code audit, the system underwent a major security hardening merge (Commit: 2e1f5f9).
+- **Unified Hash Formula:** The HZBLK1 hash formula is now identical across Switch, Node 9002, and Guardian.
+- **Bypass Path Blocked:** The `cmd/block-produce` path is disabled. Blocks can *only* be produced through the 7-node consensus.
+- **Network Isolation:** Nodes are now bound to Loopback (127.0.0.1).
+- **Cryptographic Integrity:** Core WOTS+ and ECDSA math tests remain 100% PASS.
+- **Known Limitation:** Cryptographic signatures for individual node votes are planned for v2.0. The current consensus counts valid votes but does not yet sign them per node.
+
