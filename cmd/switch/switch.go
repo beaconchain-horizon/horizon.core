@@ -231,68 +231,7 @@ func getLastBlock() (*Block, error) {
 }
 
 func mineBlock() (*Block, error) {
-	if err := validateMainBlockChainForWrite(db); err != nil {
-		return nil, err
-	}
-	last, err := getLastBlock()
-	if err != nil {
-		return nil, err
-	}
-
-	var pending []Transaction
-	db.Where("block_index = ?", -1).Find(&pending)
-
-	if len(pending) == 0 {
-		return nil, fmt.Errorf("no pending transactions")
-	}
-
-	txIDs := []string{}
-	for _, tx := range pending {
-		txIDs = append(txIDs, tx.TxID)
-	}
-	merkleAlgo := "v1"
-	if last.BlockNum+1 >= 4 {
-		merkleAlgo = "v2"
-	}
-	merkleRoot := simpleMerkleRoot(txIDs, merkleAlgo)
-
-	newIndex := last.BlockNum + 1
-	timestamp := time.Now().Unix()
-	dataStr := fmt.Sprintf("%d|%d|%s|%s", newIndex, timestamp, last.Hash, merkleRoot)
-	blockHash := hashData([]byte(dataStr))
-
-	block := &Block{
-		BlockNum:   newIndex,
-		Timestamp:  timestamp,
-		PrevHash:   last.Hash,
-		Hash:       blockHash,
-		MerkleRoot: merkleRoot,
-		MerkleAlgo: merkleAlgo,
-		TxCount:    len(pending),
-	}
-
-	// P1.6: sign block hash with unlocked ECDSA key (if available)
-	stateMutex.RLock()
-	signingKey := unlockedKey
-	signerAddr := unlockedAddr
-	stateMutex.RUnlock()
-	if signingKey != nil {
-		if sig, err := signData(signingKey, []byte(block.Hash)); err == nil {
-			block.Signature = sig
-			block.SignerAddr = signerAddr
-		}
-	}
-
-	if err := db.Create(block).Error; err != nil {
-		return nil, err
-	}
-
-	for _, tx := range pending {
-		db.Model(&tx).Update("block_index", newIndex)
-	}
-
-	log.Printf("Block #%d mined: %d transactions", newIndex, len(pending))
-	return block, nil
+	return nil, fmt.Errorf("direct legacy block mining is disabled; canonical blocks require seven-node consensus and AgentGuardian veto")
 }
 
 // ============================================================
