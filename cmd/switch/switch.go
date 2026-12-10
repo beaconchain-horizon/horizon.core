@@ -530,7 +530,9 @@ func mineBlockHandler(c *gin.Context) {
 		}
 	}
 	licenseByID := make(map[string]License, len(licenses))
-	for _, lic := range licenses { licenseByID[lic.LicenseID] = lic }
+	for _, lic := range licenses {
+		licenseByID[lic.LicenseID] = lic
+	}
 	consTxs := make([]ConsensusTx, 0, len(txs))
 	consLicenses := make([]ConsensusLicense, 0, len(licenses))
 	seenLicensePayload := make(map[string]bool)
@@ -604,7 +606,9 @@ func mineBlockHandler(c *gin.Context) {
 		next := make([][]byte, 0, (len(level)+1)/2)
 		for i := 0; i < len(level); i += 2 {
 			left, right := level[i], level[i]
-			if i+1 < len(level) { right = level[i+1] }
+			if i+1 < len(level) {
+				right = level[i+1]
+			}
 			h := sha256.New()
 			h.Write(left)
 			h.Write(right)
@@ -653,26 +657,40 @@ func mineBlockHandler(c *gin.Context) {
 		CreatedAt: time.Now(), Signature: sigHex, SignerAddr: signerAddr,
 	}
 	commitErr := db.Transaction(func(txDB *gorm.DB) error {
-		if err := txDB.Create(&newBlock).Error; err != nil { return err }
+		if err := txDB.Create(&newBlock).Error; err != nil {
+			return err
+		}
 		for _, tx := range txs {
 			result := txDB.Model(&Transaction{}).
 				Where("tx_id = ? AND synced = ?", tx.TxID, false).
 				Updates(map[string]interface{}{"synced": true, "block_index": blockNum})
-			if result.Error != nil { return result.Error }
-			if result.RowsAffected != 1 { return fmt.Errorf("transaction %s was no longer pending", tx.TxID) }
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return fmt.Errorf("transaction %s was no longer pending", tx.TxID)
+			}
 			switch tx.Type {
 			case TxLicenseIssue:
 				result := txDB.Model(&License{}).
 					Where("license_id = ? AND status = ?", tx.LicenseID, "pending").
 					Update("status", "active")
-				if result.Error != nil { return result.Error }
-				if result.RowsAffected != 1 { return fmt.Errorf("license %s could not be activated", tx.LicenseID) }
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return fmt.Errorf("license %s could not be activated", tx.LicenseID)
+				}
 			case TxLicenseRevoke:
 				result := txDB.Model(&License{}).
 					Where("license_id = ? AND status = ?", tx.LicenseID, "revocation_pending").
 					Update("status", "revoked")
-				if result.Error != nil { return result.Error }
-				if result.RowsAffected != 1 { return fmt.Errorf("license %s could not be revoked", tx.LicenseID) }
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return fmt.Errorf("license %s could not be revoked", tx.LicenseID)
+				}
 			}
 		}
 		return nil
@@ -684,7 +702,6 @@ func mineBlockHandler(c *gin.Context) {
 	checkLicenseNow()
 	c.JSON(http.StatusOK, gin.H{"status": "mined", "block_num": blockNum, "hash": blockHash, "tx_count": len(txs), "votes": votes})
 }
-
 
 func listBlocksHandler(c *gin.Context) {
 	var blocks []Block
@@ -707,7 +724,6 @@ func saveLicenseHandler(c *gin.Context) {
 	}
 	c.JSON(http.StatusGone, gin.H{"error": "external license import is disabled until a signed dual-signature import envelope is implemented"})
 }
-
 
 func listLicensesHandler(c *gin.Context) {
 	var licenses []License
@@ -1150,7 +1166,8 @@ func main() {
 		MaxHeaderBytes: 1 << 20,
 	}
 	log.Printf("Starting server with connection limit (500)...")
-	listener, err := net.Listen("tcp", ":"+port)
+	listenAddr := switchListenAddress(os.Getenv("SWITCH_BIND"), port)
+	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		log.Fatal("Listen failed:", err)
 	}
