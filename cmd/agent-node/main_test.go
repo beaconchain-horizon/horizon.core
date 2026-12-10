@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -14,9 +15,14 @@ import (
 
 func signGuardianTestDigest(t *testing.T, key *secp256k1.PrivateKey, digest []byte) string {
 	t.Helper()
-	r, s, err := ecdsa.Sign(rand.Reader, key.ToECDSA(), digest)
+	ecdsaKey := key.ToECDSA()
+	r, s, err := ecdsa.Sign(rand.Reader, ecdsaKey, digest)
 	if err != nil {
 		t.Fatalf("sign digest: %v", err)
+	}
+	halfOrder := new(big.Int).Rsh(new(big.Int).Set(ecdsaKey.Params().N), 1)
+	if s.Cmp(halfOrder) > 0 {
+		s.Sub(ecdsaKey.Params().N, s)
 	}
 	raw := make([]byte, 64)
 	r.FillBytes(raw[:32])
