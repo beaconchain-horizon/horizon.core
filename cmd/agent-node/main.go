@@ -267,15 +267,14 @@ func verifyGuardianPayloadWithPubKey(p P, pub *secp256k1.PublicKey) error {
 		return fmt.Errorf("Merkle root mismatch")
 	}
 
-	h := sha256.New()
-	_, _ = h.Write([]byte(p.PrevHash))
-	_, _ = h.Write([]byte(p.MerkleRoot))
-	_, _ = h.Write([]byte(fmt.Sprintf("%d", p.Timestamp)))
-	_, _ = h.Write([]byte(fmt.Sprintf("%d", p.TxCount)))
-	if hex.EncodeToString(h.Sum(nil)) != p.BlockHash {
+	// Match the canonical block identity used by cmd/switch/license_chain.go:
+	// HZBLK1|<block number>|<previous hash>|<Merkle root>|<timestamp>
+	canonicalMessage := fmt.Sprintf("HZBLK1|%d|%s|%s|%d", p.BlockNumber, p.PrevHash, p.MerkleRoot, p.Timestamp)
+	computedBlockHash := sha256.Sum256([]byte(canonicalMessage))
+	if hex.EncodeToString(computedBlockHash[:]) != p.BlockHash {
 		return fmt.Errorf("block hash mismatch")
 	}
-	if !verifyRawECDSA(pub, blockHashBytes, sigBytes) {
+	if !verifyRawECDSA(pub, computedBlockHash[:], sigBytes) {
 		return fmt.Errorf("block ECDSA signature invalid")
 	}
 	return nil
