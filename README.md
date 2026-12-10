@@ -30,13 +30,6 @@
 
 ---
 
-# HORIZON CORE - v1.5
-
-Offline-first tamper-evident ledger - v1.5
-Genesis LOCKED | Block #1 SIGNED | 8-Node Consensus
-
----
-
 ## Genesis - locked 2026-11-03
 
 - Chain ID: horizon-core-v1.5
