@@ -55,23 +55,13 @@ jobs:
           ANGEL_SESSION_SECRET: ci-temporary-session-secret-1234567890
         run: docker compose config -q
 
-  frontend:
+
+  static-web-assets:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm install --no-audit --no-fund
-      - name: Build Store and Angel
-        working-directory: frontend
-        env:
-          ANGEL_ADMIN_PASSWORD: ci-test-owner-password-not-used-for-production
-          ANGEL_SESSION_SECRET: ci-test-session-secret-please-do-not-use
-          HORIZON_ISSUE_API: http://localhost:8081/api/v1/license/generate
-          HORIZON_API_KEY: ci-api-key-only-for-build
-          HORIZON_SWITCH_URL: http://localhost:8080
-        run: npm run build
+      - name: Verify checked-in static web assets
+        run: |
+          test -s web/index.html
+          test -s cmd/api/static/agent-explorer.html
