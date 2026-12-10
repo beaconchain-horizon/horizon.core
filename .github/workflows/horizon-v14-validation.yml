@@ -34,9 +34,13 @@ jobs:
         run: go build ./cmd/...
       - name: Validate shell scripts
         run: |
-          bash -n scripts/bootstrap-horizon-v14.sh
-          bash -n scripts/start-switch.sh
-          bash -n scripts/start-backend.sh
+          set -e
+          while IFS= read -r -d '' script; do
+            echo "Checking $script"
+            bash -n "$script"
+          done < <(find scripts -type f -name '*.sh' -print0)
+          bash -n consensus-run.sh
+          bash -n run-consensus.sh
       - name: Provide a temporary file-backed secret for Compose validation
         run: |
           mkdir -p secrets/v1.4
@@ -59,8 +63,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package.json
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm install --no-audit --no-fund

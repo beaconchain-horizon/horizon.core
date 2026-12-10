@@ -11,8 +11,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
+	"net"
 	"net/http"
 	"os"
+	"time"
 	"strings"
 	"sync"
 )
@@ -74,30 +77,64 @@ var (
 	statsMu sync.Mutex
 )
 
+func expectedNodePort(nodeRole string) string {
+	return map[string]string{
+		"Merkle": "9001", "Hash": "9002", "ECDSA": "9003", "Type": "9004",
+		"Volume": "9005", "Time": "9006", "User": "9007",
+	}[nodeRole]
+}
+
 func main() {
 	role = os.Getenv("NODE_ROLE")
 	port = os.Getenv("NODE_PORT")
-	if role == "" || port == "" {
-		log.Fatal("FAIL-CLOSED: NODE_ROLE and NODE_PORT required")
+	if expected := expectedNodePort(role); expected == "" || port != expected {
+		log.Fatalf("FAIL-CLOSED: invalid node identity role=%q port=%q", role, port)
 	}
-
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+	bind := os.Getenv("NODE_BIND")
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", http.StatusMethodNotAllowed)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"role": role, "port": port, "status": "online"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"role": role, "port": port, "status": "online"})
 	})
-	http.HandleFunc("/consensus", handleConsensus)
-	http.HandleFunc("/stats", handleStats)
-
-	log.Printf("👼 Node [%s] running on :%s", role, port)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	mux.HandleFunc("/consensus", handleConsensus)
+	mux.HandleFunc("/stats", handleStats)
+	addr := net.JoinHostPort(bind, port)
+	server := &http.Server{
+		Addr: addr, Handler: mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 90 * time.Second,
+		WriteTimeout: 90 * time.Second,
+		IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+	log.Printf("👼 Node [%s] running on %s", role, addr)
+	log.Fatal(server.ListenAndServe())
 }
 
 func handleConsensus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 128<<20))
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		_ = json.NewEncoder(w).Encode(VoteResponse{Role: role, Vote: "REJECT", Reason: "POST required"})
+		return
+	}
+	body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 128<<20))
+	if readErr != nil {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		_ = json.NewEncoder(w).Encode(VoteResponse{Role: role, Vote: "REJECT", Reason: "request body too large or unreadable"})
+		return
+	}
 	var p ConsensusPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		json.NewEncoder(w).Encode(VoteResponse{Role: role, Vote: "REJECT", Reason: "bad json"})
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(VoteResponse{Role: role, Vote: "REJECT", Reason: "bad json"})
 		return
 	}
 	v := evaluate(p)
@@ -172,6 +209,20 @@ func consensusLicenseHash(lic License) (string, error) {
 	return hex.EncodeToString(h[:]), nil
 }
 
+func isCanonicalLowS(raw []byte) bool {
+	if len(raw) != 64 {
+		return false
+	}
+	n := secp256k1.S256().Params().N
+	r := new(big.Int).SetBytes(raw[:32])
+	s := new(big.Int).SetBytes(raw[32:])
+	if r.Sign() <= 0 || r.Cmp(n) >= 0 || s.Sign() <= 0 {
+		return false
+	}
+	halfN := new(big.Int).Rsh(new(big.Int).Set(n), 1)
+	return s.Cmp(halfN) <= 0
+}
+
 func evaluate(p ConsensusPayload) VoteResponse {
 	if p.TxCount != len(p.Txs) {
 		return VoteResponse{Vote: "REJECT", Reason: "transaction count mismatch"}
@@ -229,14 +280,20 @@ func evaluate(p ConsensusPayload) VoteResponse {
 		return VoteResponse{Vote: "REJECT", Reason: "merkle mismatch"}
 
 	case "Hash":
-		h := sha256.New()
-		h.Write([]byte(p.PrevHash))
-		h.Write([]byte(p.MerkleRoot))
-		h.Write([]byte(fmt.Sprintf("%d", p.Timestamp)))
-		h.Write([]byte(fmt.Sprintf("%d", p.TxCount)))
-		exp := hex.EncodeToString(h.Sum(nil))
-		if exp == p.BlockHash { return VoteResponse{Vote: "ACCEPT", Reason: "hash ok"} }
-		return VoteResponse{Vote: "REJECT", Reason: "hash mismatch"}
+		if p.BlockNumber == 0 || p.Timestamp <= 0 || len(p.PrevHash) != 64 || len(p.MerkleRoot) != 64 {
+			return VoteResponse{Vote: "REJECT", Reason: "invalid canonical block header"}
+		}
+		if _, err := hex.DecodeString(p.PrevHash); err != nil {
+			return VoteResponse{Vote: "REJECT", Reason: "invalid previous hash"}
+		}
+		if _, err := hex.DecodeString(p.MerkleRoot); err != nil {
+			return VoteResponse{Vote: "REJECT", Reason: "invalid Merkle root"}
+		}
+		canonical := fmt.Sprintf("HZBLK1|%d|%s|%s|%d", p.BlockNumber, p.PrevHash, p.MerkleRoot, p.Timestamp)
+		digest := sha256.Sum256([]byte(canonical))
+		exp := hex.EncodeToString(digest[:])
+		if exp == p.BlockHash { return VoteResponse{Vote: "ACCEPT", Reason: "canonical HZBLK1 hash verified"} }
+		return VoteResponse{Vote: "REJECT", Reason: "canonical HZBLK1 hash mismatch"}
 
 	case "ECDSA":
 		if len(p.Signature) != 128 { return VoteResponse{Vote: "REJECT", Reason: "block signature must be 64-byte hex"} }
@@ -247,7 +304,7 @@ func evaluate(p ConsensusPayload) VoteResponse {
 		pubKey, err := secp256k1.ParsePubKey(pubBytes)
 		if err != nil { return VoteResponse{Vote: "REJECT", Reason: "authority public key parse failed"} }
 		sigBytes, err := hex.DecodeString(p.Signature)
-		if err != nil || len(sigBytes) != 64 { return VoteResponse{Vote: "REJECT", Reason: "invalid block signature encoding"} }
+		if err != nil || !isCanonicalLowS(sigBytes) { return VoteResponse{Vote: "REJECT", Reason: "invalid or non-canonical block signature"} }
 		hashBytes, err := hex.DecodeString(p.BlockHash)
 		if err != nil || len(hashBytes) != sha256.Size { return VoteResponse{Vote: "REJECT", Reason: "invalid block hash encoding"} }
 		var rVal, sVal secp256k1.ModNScalar
@@ -259,7 +316,7 @@ func evaluate(p ConsensusPayload) VoteResponse {
 		for _, lic := range p.Licenses {
 			if len(lic.Signature) != 128 { return VoteResponse{Vote: "REJECT", Reason: "license signature must be 64-byte hex: " + lic.LicenseID} }
 			licSigBytes, err := hex.DecodeString(lic.Signature)
-			if err != nil || len(licSigBytes) != 64 { return VoteResponse{Vote: "REJECT", Reason: "invalid license signature encoding: " + lic.LicenseID} }
+			if err != nil || !isCanonicalLowS(licSigBytes) { return VoteResponse{Vote: "REJECT", Reason: "invalid or non-canonical license signature: " + lic.LicenseID} }
 			canonicalMsg := licenseCanonicalMessageForNode(lic)
 			licHash := sha256.Sum256([]byte(canonicalMsg))
 			var rLic, sLic secp256k1.ModNScalar

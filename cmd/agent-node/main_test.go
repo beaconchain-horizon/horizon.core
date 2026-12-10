@@ -134,3 +134,15 @@ func TestGuardianRejectsWrongAuthorityKey(t *testing.T) {
 		t.Fatal("expected wrong authority key rejection")
 	}
 }
+
+func TestGuardianRejectsHighSSignature(t *testing.T) {
+	p, pub := makeGuardianTestPayload(t)
+	raw, err := hex.DecodeString(p.Signature)
+	if err != nil { t.Fatal(err) }
+	order := secp256k1.S256().Params().N
+	s := new(big.Int).SetBytes(raw[32:])
+	s.Sub(order, s)
+	s.FillBytes(raw[32:])
+	p.Signature = hex.EncodeToString(raw)
+	if err := verifyGuardianPayloadWithPubKey(p, pub); err == nil { t.Fatal("high-S block signature unexpectedly accepted") }
+}

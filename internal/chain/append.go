@@ -3,9 +3,7 @@ package chain
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"gorm.io/gorm"
 )
@@ -22,88 +20,10 @@ type PendingTx struct {
 // AppendBlock creates a new block containing the given transactions,
 // links it to the previous block, and persists everything in one
 // database transaction. Returns the new block.
-func AppendBlock(db *gorm.DB, txs []PendingTx) (*Block, error) {
-	if len(txs) == 0 {
-		return nil, fmt.Errorf("append block: no transactions")
-	}
-
-	prev, err := LatestBlock(db)
-	if err != nil {
-		return nil, fmt.Errorf("append block: get previous: %w", err)
-	}
-
-	ts := time.Now().UTC()
-
-	// Build merkle leaves (binary tree).
-	leaves := make([][]byte, len(txs))
-	for i, t := range txs {
-		h := sha256.Sum256([]byte(t.Payload))
-		leaves[i] = h[:]
-	}
-
-	// Two-level merkle: binary over leaf hashes.
-	root := binaryRoot(leaves)
-
-	// Block hash.
-	bh := sha256.New()
-	bh.Write([]byte(prev.BlockHash))
-	bh.Write([]byte(root))
-	bh.Write([]byte(ts.Format(time.RFC3339Nano)))
-	fmt.Fprintf(bh, "|%d", len(txs))
-	blockHash := hex.EncodeToString(bh.Sum(nil))
-
-	block := Block{
-		Number:       prev.Number + 1,
-		PreviousHash: prev.BlockHash,
-		MerkleRoot:   hex.EncodeToString(root),
-		MerkleType:   "binary",
-		Timestamp:    ts,
-		TxCount:      len(txs),
-		BlockHash:    blockHash,
-		CreatedAt:    ts,
-	}
-
-	// Persist block + transactions atomically.
-	return &block, db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&block).Error; err != nil {
-			return fmt.Errorf("create block: %w", err)
-		}
-
-		for i, t := range txs {
-			leafHash := sha256.Sum256([]byte(t.Payload))
-			proof := buildProof(leaves, i)
-			proofJSON, _ := json.Marshal(proof)
-
-			txRow := Transaction{
-				TxID:        t.TxID,
-				BlockNumber: block.Number,
-				TxIndex:     i,
-				TxType:      t.TxType,
-				Payload:     t.Payload,
-				Signature:   t.Signature,
-				PublicKey:   t.PublicKey,
-				MerkleLeaf:  hex.EncodeToString(leafHash[:]),
-				MerkleProof: string(proofJSON),
-				Timestamp:   ts,
-				CreatedAt:   ts,
-			}
-			if err := tx.Create(&txRow).Error; err != nil {
-				return fmt.Errorf("create tx %s: %w", t.TxID, err)
-			}
-		}
-
-		mr := MerkleRoot{
-			RootHash:    block.MerkleRoot,
-			BlockNumber: block.Number,
-			TreeType:    "binary",
-			Timestamp:   ts,
-		}
-		if err := tx.Create(&mr).Error; err != nil {
-			return fmt.Errorf("create merkle root: %w", err)
-		}
-
-		return nil
-	})
+// AppendBlock is disabled: this legacy writer cannot attach the required
+// Authority signature or enforce the canonical seven-validator + Guardian path.
+func AppendBlock(_ *gorm.DB, _ []PendingTx) (*Block, error) {
+	return nil, fmt.Errorf("direct internal/chain append is disabled; production blocks must use cmd/switch after validator quorum and AgentGuardian approval")
 }
 
 // binaryRoot computes a merkle root over the given leaves.

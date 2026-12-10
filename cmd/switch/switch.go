@@ -613,12 +613,8 @@ func mineBlockHandler(c *gin.Context) {
 		level = next
 	}
 	merkleRoot := hex.EncodeToString(level[0])
-	h := sha256.New()
-	h.Write([]byte(lastBlock.Hash))
-	h.Write([]byte(merkleRoot))
-	h.Write([]byte(fmt.Sprintf("%d", ts)))
-	h.Write([]byte(fmt.Sprintf("%d", len(consTxs))))
-	blockHash := hex.EncodeToString(h.Sum(nil))
+	// Canonical HZBLK1 digest shared by validators and AgentGuardian.
+	blockHash := computeBlockHash(int64(blockNum), lastBlock.Hash, merkleRoot, ts)
 	stateMutex.RLock()
 	key := unlockedKey
 	stateMutex.RUnlock()
@@ -653,7 +649,7 @@ func mineBlockHandler(c *gin.Context) {
 	newBlock := Block{
 		BlockLicenseID: blockLicID, BlockNum: blockNum, Timestamp: ts,
 		PrevHash: lastBlock.Hash, Hash: blockHash, MerkleRoot: merkleRoot,
-		MerkleAlgo: "v1", TxCount: len(txs),
+		MerkleAlgo: "binary", TxCount: len(txs),
 		CreatedAt: time.Now(), Signature: sigHex, SignerAddr: signerAddr,
 	}
 	commitErr := db.Transaction(func(txDB *gorm.DB) error {

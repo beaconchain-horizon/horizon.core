@@ -30,6 +30,8 @@ type BlockPayload struct {
 }
 
 func main() {
+	fmt.Fprintln(os.Stderr, "DISABLED: standalone block producer bypasses the canonical seven-validator and AgentGuardian path")
+	os.Exit(1)
 	licensesFile := flag.String("file", "licenses.json", "Path to licenses JSON file")
 	flag.Parse()
 

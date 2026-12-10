@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"os"
 	"strings"
@@ -337,6 +338,10 @@ func verifyRawECDSA(pub *secp256k1.PublicKey, digest, rawSig []byte) bool {
 	}
 	var r, s secp256k1.ModNScalar
 	if r.SetByteSlice(rawSig[:32]) || s.SetByteSlice(rawSig[32:]) || r.IsZero() || s.IsZero() {
+		return false
+	}
+	halfN := new(big.Int).Rsh(new(big.Int).Set(secp256k1.S256().Params().N), 1)
+	if new(big.Int).SetBytes(rawSig[32:]).Cmp(halfN) > 0 {
 		return false
 	}
 	return ecdsa.NewSignature(&r, &s).Verify(digest, pub)
