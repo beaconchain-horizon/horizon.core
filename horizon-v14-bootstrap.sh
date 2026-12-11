@@ -271,7 +271,7 @@ INSERT INTO v14.protocol_manifest (
   standards_review_status, verification_status, source_document,
   source_git_commit, notes
 ) VALUES (
-  'horizon-core-v1.4', '1.4', DATE '2026-11-03',
+  'horizon-core-v1.5', '1.4', DATE '2026-11-03',
   '8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603',
   'f981652e6c25945a2655b83f7536524441422bdeb7b9742a30a5256cd637ceba',
   '04cf6aaaba8e7a6fddde63a2e2588553dc95503d2de6b2a5c78f4a30a0b91b0aca4d28d06fc1ccbaf730abe1dcda7c29726dab18008353b521c9253c04b1641214',
@@ -288,9 +288,9 @@ INSERT INTO v14.protocol_manifest (
 INSERT INTO v14.genesis_artifact (
   chain_id, artifact_file_name, artifact_status, artifact_json, missing_items
 ) VALUES (
-  'horizon-core-v1.4', :'genesis_path', 'FILE_PRESENT_HASH_RECORDED_CONTENT_NOT_CRYPTO_VERIFIED',
+  'horizon-core-v1.5', :'genesis_path', 'FILE_PRESENT_HASH_RECORDED_CONTENT_NOT_CRYPTO_VERIFIED',
   jsonb_build_object(
-    'chain_id','horizon-core-v1.4',
+    'chain_id','horizon-core-v1.5',
     'protocol_version','1.4',
     'genesis_locked_date','2026-11-03',
     'genesis_hash','8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603',
@@ -324,7 +324,7 @@ INSERT INTO v14.canonical_blocks (
   wotsplus_ots_key_id, signer_public_key_hex, verification_status,
   source_kind, evidence
 ) VALUES (
-  'horizon-core-v1.4', 0, 1794246431, repeat('0',64),
+  'horizon-core-v1.5', 0, 1794246431, repeat('0',64),
   '8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603',
   0,
   '8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603',
@@ -343,7 +343,7 @@ INSERT INTO v14.canonical_blocks (
 
 INSERT INTO v14.checkpoints (chain_id, block_num, expected_hash, checkpoint_status, evidence)
 VALUES (
-  'horizon-core-v1.4', 1,
+  'horizon-core-v1.5', 1,
   'f981652e6c25945a2655b83f7536524441422bdeb7b9742a30a5256cd637ceba',
   'OWNER_DECLARED_HASH_AWAITING_FULL_HEADER_AND_SIGNATURE',
   jsonb_build_object('source','owner README','full_header_supplied',false,'full_signature_supplied',false)
@@ -367,7 +367,7 @@ INSERT INTO v14.signature_profiles (profile_id, algorithm, standard_reference, p
 
 INSERT INTO v14.signature_policy (chain_id, ecdsa_required, wotsplus_required, pqc_standard_profile, enforcement_status, policy_notes)
 VALUES (
-  'horizon-core-v1.4', true, true, 'SLH-DSA-FIPS205-TO-BE-SELECTED',
+  'horizon-core-v1.5', true, true, 'SLH-DSA-FIPS205-TO-BE-SELECTED',
   'DECLARED_NOT_ENFORCED_IN_RUNNING_SWITCH',
   'Owner requested dual classical + hash-based signatures. Registry is prepared, but active enforcement requires implementation, independent test vectors, public keys, protected private-key handling, and WOTS+ one-time-key state. No fake signature or private key is generated.'
 );

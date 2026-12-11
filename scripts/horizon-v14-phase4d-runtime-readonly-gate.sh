@@ -149,10 +149,10 @@ func configureRuntimeWriteReadiness(db *gorm.DB) error {
 
     var issues []string
     cfg := GetChainConfig()
-    if cfg == nil || cfg.ChainID != "horizon-core-v1.4" {
+    if cfg == nil || cfg.ChainID != "horizon-core-v1.5" {
         actual := "<nil>"
         if cfg != nil { actual = cfg.ChainID }
-        issues = append(issues, fmt.Sprintf("configured Chain ID %q does not match locked horizon-core-v1.4", actual))
+        issues = append(issues, fmt.Sprintf("configured Chain ID %q does not match locked horizon-core-v1.5", actual))
     }
 
     initErr := initLicenseChain(db)

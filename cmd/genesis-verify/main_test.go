@@ -23,6 +23,6 @@ func TestVerifyGenesisRejectsMutatedSignature(t *testing.T) {
 func TestVerifyGenesisRejectsChainIDDrift(t *testing.T) {
 	data, err := os.ReadFile("../../GENESIS.json")
 	if err != nil { t.Fatal(err) }
-	mutated := strings.Replace(string(data), "horizon-core-v1.4", "horizon-core-v1.5", 1)
+	mutated := strings.Replace(string(data), "horizon-core-v1.5", "horizon-core-v1.4", 1)
 	if err := verifyGenesis([]byte(mutated)); err == nil { t.Fatal("unapproved chain ID drift unexpectedly accepted") }
 }

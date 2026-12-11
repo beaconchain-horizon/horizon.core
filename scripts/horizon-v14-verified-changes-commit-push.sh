@@ -59,7 +59,7 @@ fi
 
 echo ""
 echo "===== VERIFY LOCKED CONFIGS ====="
-grep -Fq '"chain_id": "horizon-core-v1.4"' config/chain.json
+grep -Fq '"chain_id": "horizon-core-v1.5"' config/chain.json
 grep -Fq '"genesis_hash": "8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"' config/chain.json
 grep -Fq '"activation_state": "DESIGN_ONLY_NOT_ACTIVE"' config/signature-policy.v1.4.json
 grep -Fq '"require_both_signatures": false' config/signature-policy.v1.4.json

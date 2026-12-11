@@ -32,7 +32,7 @@ echo "Go: $(go version)"
 echo "Output: $OUT"
 echo "DATABASE: READ ONLY TRANSACTIONS"
 echo "SOURCE: READ ONLY"
-echo "GENESIS: horizon-core-v1.4 / 8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
+echo "GENESIS: horizon-core-v1.5 / 8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
 
 psql_ro() {
   local db="$1"

@@ -16,7 +16,7 @@ ARCHIVE_DB="${ARCHIVE_DB:-horizon_v14_archive}"
 GENESIS_FILE="${HORIZON_GENESIS_FILE:-$ROOT/GENESIS.json}"
 PUBLIC_GENESIS_FILE="${HORIZON_PUBLIC_GENESIS_FILE:-$ROOT/docs/immutable/artifacts/GENESIS-public.json}"
 BACKUP_ROOT="${HORIZON_BACKUP_ROOT:-$HOME/horizon-v14-backups}"
-EXPECTED_CHAIN_ID="horizon-core-v1.4"
+EXPECTED_CHAIN_ID="horizon-core-v1.5"
 EXPECTED_GENESIS_HASH="8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
 
 log() { printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
@@ -120,7 +120,7 @@ func main() {
     var p PublicGenesis
     if err := json.Unmarshal(pubRaw, &p); err != nil { fail("parse public Genesis JSON: " + err.Error()) }
 
-    const expectedChain = "horizon-core-v1.4"
+    const expectedChain = "horizon-core-v1.5"
     const expectedHash = "8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
     if g.ChainID != expectedChain || p.ChainID != expectedChain { fail("chain_id does not match locked protocol identifier") }
     if g.GenesisHash != expectedHash || p.GenesisHash != expectedHash { fail("Genesis hash does not match locked v1.4 anchor") }
@@ -392,7 +392,7 @@ INSERT INTO v14.genesis_artifact (
   artifact_size_bytes, signature_verification
 )
 VALUES (
-  'horizon-core-v1.4', :'genesis_path', :'genesis_json'::jsonb,
+  'horizon-core-v1.5', :'genesis_path', :'genesis_json'::jsonb,
   :'genesis_sha256', :genesis_bytes,
   'ECDSA_VALID_FOR_DECLARED_GENESIS_HASH; FULL_JSON_STORED'
 );
@@ -428,7 +428,7 @@ SELECT
 FROM (SELECT :'genesis_json'::jsonb AS j) s;
 
 INSERT INTO v14.checkpoints (chain_id, block_num, expected_hash, checkpoint_status, evidence)
-SELECT 'horizon-core-v1.4', 1, j->>'block_1_hash',
+SELECT 'horizon-core-v1.5', 1, j->>'block_1_hash',
        'DECLARED_CHECKPOINT_NOT_VERIFIED; FULL_BLOCK_1_HEADER_AND_SIGNATURE_NOT_SUPPLIED',
        jsonb_build_object('source', :'public_genesis_path', 'signature_excerpt', j #>> '{block_1_signature,r_s_hex}')
 FROM (SELECT :'public_genesis_json'::jsonb AS j) s;
@@ -450,7 +450,7 @@ INSERT INTO v14.signature_policy (
   chain_id, ecdsa_required, wotsplus_required, fips205_required,
   enforcement_status, policy_notes
 ) VALUES (
-  'horizon-core-v1.4', true, true, false,
+  'horizon-core-v1.5', true, true, false,
   'DECLARED_POLICY_NOT_ENFORCED_BY_RUNNING_SWITCH',
   'ECDSA Genesis signature verified. WOTS+ is a declared future dual-signature requirement, but there is no WOTS+ signature/key in GENESIS.json. Implementation must use a one-time key per message, atomic key-use tracking, independent test vectors, and protected key generation/custody. FIPS 205 is a separate profile and is not implemented by this record.'
 );

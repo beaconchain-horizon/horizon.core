@@ -359,7 +359,7 @@ import (
 )
 
 // GenesisChainID is the immutable identifier for this protocol chain.
-const GenesisChainID = "horizon-core-v1.4"
+const GenesisChainID = "horizon-core-v1.5"
 
 const (
     lockedV14GenesisHash = "8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"

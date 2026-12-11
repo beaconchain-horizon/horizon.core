@@ -40,7 +40,7 @@
 
 | فیلد | مقدار |
 |---|---|
-| **Chain ID** | `horizon-core-v1.4` |
+| **Chain ID** | `horizon-core-v1.5` |
 | **Genesis Hash** | `8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603` |
 | **Merkle Root** | `8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603` |
 | **Timestamp** | `2026-10-31T18:43:01.8552524Z` |

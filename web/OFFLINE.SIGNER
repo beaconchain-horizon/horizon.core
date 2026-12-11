@@ -201,7 +201,7 @@ $('btnSign').addEventListener('click', async () => {
     else volValue = parseInt(volValue, 10);
 
     currentPayload = {
-      chain_id: 'horizon-core-v1.4',
+      chain_id: 'horizon-core-v1.5',
       license_id: $('licenseId').value,
       org: orgValue,
       volume: volValue,

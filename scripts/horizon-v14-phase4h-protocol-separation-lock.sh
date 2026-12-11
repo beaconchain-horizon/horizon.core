@@ -14,7 +14,7 @@ BASE="$HOME/horizon-v14-backups/phase4g-full-ledger-audit-20261120_155646"
 CLONE_SWITCH="hzn4g_20261120155646sw"
 CLONE_REGISTRY="hzn4g_20261120155646rg"
 CLONE_ARCHIVE="hzn4g_20261120155646ar"
-EXPECTED_CHAIN="horizon-core-v1.4"
+EXPECTED_CHAIN="horizon-core-v1.5"
 EXPECTED_GENESIS="8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
 EXPECTED_SWITCH_DUMP="db88435a305f0e0a7b1b7ff990ff3e299cc52c4c37421658c9442024af2cbd4a"
 EXPECTED_REGISTRY_DUMP="9844bf98c7f389c4dbf821acbe1d3e23d4ce62452ba0d6e0ddbc1f2fbf5173c1"
@@ -96,7 +96,7 @@ say "CHAIN CONFIG CANDIDATE SCAN"
 PS_SCAN="$OUT/scan-chain-configs.ps1"
 cat > "$PS_SCAN" <<'PS1'
 $ErrorActionPreference = 'Stop'
-$expectedChain = 'horizon-core-v1.4'
+$expectedChain = 'horizon-core-v1.5'
 $expectedGenesis = '8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603'
 $files = @(
   "$env:USERPROFILE\Beaconchain\angel-agents\horizon-benchmark\config\chain.json",
@@ -209,7 +209,7 @@ cat > "$OUT/PROTOCOL-DECISIONS.md" <<'MD'
 
 ## Locked primary protocol
 
-- Chain ID: `horizon-core-v1.4`
+- Chain ID: `horizon-core-v1.5`
 - Locked Genesis hash: `8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603`
 - Locked Genesis timestamp: `2026-10-31T18:43:01.8552524Z`
 - Existing historical signature scheme: ECDSA secp256k1 (RFC6979, low-S, raw 64-byte R||S as declared by the locked design).

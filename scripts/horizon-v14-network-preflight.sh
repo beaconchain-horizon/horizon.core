@@ -18,7 +18,7 @@ PG_BIN="${PG_BIN:-/c/Program Files/PostgreSQL/18/bin}"
 PGHOST="${PGHOST:-localhost}"
 PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-postgres}"
-EXPECTED_CHAIN_ID="horizon-core-v1.4"
+EXPECTED_CHAIN_ID="horizon-core-v1.5"
 EXPECTED_GENESIS="8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
 
 REPORT_DIR="$HOME/horizon-v14-backups"

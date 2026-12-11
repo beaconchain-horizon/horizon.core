@@ -1,5 +1,5 @@
 {
-  "chain_id": "horizon-core-v1.4",
+  "chain_id": "horizon-core-v1.5",
   "genesis_locked_at": "2026-11-03",
   "genesis_hash": "8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603",
   "block_1_hash": "f981652e6c25945a2655b83f7536524441422bdeb7b9742a30a5256cd637ceba",
