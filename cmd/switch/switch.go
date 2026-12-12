@@ -1154,7 +1154,7 @@ func main() {
 		port = "8080"
 	}
 
-	log.Printf("Horizon Switch v1.4 running on port %s", port)
+	log.Printf("Horizon Switch v1.5 running on port %s", port)
 	log.Printf("Database: %s", dbPath)
 
 	srv := &http.Server{
