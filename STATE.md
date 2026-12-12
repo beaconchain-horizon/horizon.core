@@ -2,12 +2,12 @@
 
 **Last Updated:** 2026-11-10
 **Go Version:** 1.24
-**Primary Databases:** Dual-Engine (PostgreSQL for Online High-Speed, SQLite for Offline Air-Gap).
+**Database State:** Canonical PostgreSQL database is `horizon_switch`; auxiliary PostgreSQL databases have been removed. SQLite remains a separate offline runtime mode.
 
 ## 🏗️ Architecture Status
-- **Consensus:** 8-Node PBFT (4 Critical + 2/3 Majority + 1 Agent Guardian). Fully operational and fail-closed.
+- **Consensus Model:** Seven PBFT voting nodes on ports `9001–9007`; AgentGuardian on `9008` is a separate veto observer, not an eighth vote. Runtime write gates remain fail-closed pending independent historical-chain verification.
 - **Switch (V1.5):** Runs on port 8091 (Online/PostgreSQL) and 8092 (Offline/SQLite). Features: Auth, Optimized Batch Writer, License Enforcement.
-- **License Issuance:** Block-based. No license is valid unless it is included in a block approved by all 8 consensus nodes.
+- **License Activation Rule:** A license requires inclusion in a signed block approved by the seven PBFT voting nodes; AgentGuardian may veto separately.
 - **Crypto:** Native `secp256k1` (Uncompressed 65-byte format). Hex-only (Zero PEM).
 - **Laws:** `CONSTITUTION.md` is active and enforced.
 
@@ -20,8 +20,8 @@
 
 ## 🔒 Genesis & Chain State (LOCKED)
 - **Genesis Block (#0):** `8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603` (Signed & Locked).
-- **Block #1:** `f981652e6c25945a2655b83f7536524441422bdeb7b9742a30a5256cd637ceba` (Signed).
-- **Block Strategy:** Blocks are created dynamically based on size (Batch size 50,000) or time (Flush Interval), aggregating transactions from multiple clients.
+- **Block #1:** `f981652e6c25945a2655b83f7536524441422bdeb7b9742a30a5256cd637ceba` (reported as signed in `CHAIN_STATE.json`; independent signature verification remains pending).
+- **Block Production:** No new block production is claimed as active until canonical history verification and the seven-node consensus path are independently validated.
 
 ## ⚠️ Known Pending Items
 - **Third-Party Audit:** Required for Tier 3 enterprise customers (e.g., Fireblocks, IBM).
