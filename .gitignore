@@ -1,6 +1,28 @@
+# Binaries
 *.exe
+*.exe.*
 bench.go
 horizon-core/
+
+# Archives & Backups
+*.bak
+*.tar.gz
+*.zip
 _archive_legacy_tools/
-data/*.db*
+
+# Logs & Runtime
 *.log
+*_log.txt
+*_response.json
+audit*.txt
+
+# Database
+data/*.db*
+*.db
+*.db-shm
+*.db-wal
+
+# OS
+.DS_Store
+Thumbs.db
+NUL
