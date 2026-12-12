@@ -1,36 +1,6 @@
-# === SECRETS & KEYS (NEVER COMMIT) ===
-*.db
-*.db-shm
-*.db-wal
-data/
-mock_usb_key.txt
-mykey.txt
-*.pem
-*.key
-
-# === BACKUPS & PATCHES ===
-backup/
-horizon_v15_patch_source_*/
-patches/
-*.tar.gz
-*.bak
-
-# === LOGS & RUNTIME ===
+*.exe
+bench.go
+horizon-core/
+_archive_legacy_tools/
+data/*.db*
 *.log
-*_log.txt
-*_response.json
-*audit*.txt
-test-output.txt
-
-# === STRESS TESTS (Conflicts) ===
-stress.go
-stress_light.go
-
-# === OS & EDITOR ===
-.DS_Store
-Thumbs.db
-NUL
-.idea/
-.vscode/
-.env
-logs/
