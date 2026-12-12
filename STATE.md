@@ -6,7 +6,7 @@
 
 ## 🏗️ Architecture Status
 - **Consensus:** 8-Node PBFT (4 Critical + 2/3 Majority + 1 Agent Guardian). Fully operational and fail-closed.
-- **Switch (V1.4):** Runs on port 8091 (Online/PostgreSQL) and 8092 (Offline/SQLite). Features: Auth, Optimized Batch Writer, License Enforcement.
+- **Switch (V1.5):** Runs on port 8091 (Online/PostgreSQL) and 8092 (Offline/SQLite). Features: Auth, Optimized Batch Writer, License Enforcement.
 - **License Issuance:** Block-based. No license is valid unless it is included in a block approved by all 8 consensus nodes.
 - **Crypto:** Native `secp256k1` (Uncompressed 65-byte format). Hex-only (Zero PEM).
 - **Laws:** `CONSTITUTION.md` is active and enforced.
