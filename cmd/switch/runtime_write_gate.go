@@ -11,7 +11,7 @@ import (
 )
 
 // runtimeWritesAllowed remains false until the configured chain ID and both
-// persisted ledgers pass the locked v1.4 startup checks.
+// persisted ledgers pass the locked v1.5 startup checks.
 var runtimeWritesAllowed atomic.Bool
 
 func configureRuntimeWriteReadiness(db *gorm.DB) error {
@@ -48,7 +48,7 @@ func configureRuntimeWriteReadiness(db *gorm.DB) error {
 
 	// Structural continuity is not cryptographic verification. Do not reopen
 	// writes until every historical block hash and signature, plus transaction
-	// membership, has been independently verified against locked v1.4 rules.
+	// membership, has been independently verified against locked v1.5 rules.
 	return fmt.Errorf("cryptographic history verification is not yet implemented; recovery write gate remains closed")
 }
 
