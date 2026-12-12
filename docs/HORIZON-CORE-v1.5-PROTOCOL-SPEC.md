@@ -164,7 +164,7 @@ For a parent:
 P=H(L\|M\|R)
 ]
 
-The encoding must be length-delimited or otherwise unambiguous. For (N) leaves, a balanced ternary tree has height approximately (lceil\log_3 N\rceil), subject to the specified incomplete-node rule. Ternary depth is about (\log_2(3)/\log_2(2)) comparison? The exact height comparison must be computed from the actual leaf count and tree construction; no fixed percentage improvement should be claimed without benchmark evidence.
+The encoding must be length-delimited or otherwise unambiguous. For (N) leaves, a balanced ternary tree has height approximately (lceil\log_3 N\rceil), subject to the specified incomplete-node rule. Asymptotically, the ternary-to-binary height ratio is \(\log_3 N / \log_2 N = \ln 2 / \ln 3 \approx 0.631\), or about 36.9% fewer levels for the same leaf count. A ternary parent hashes three children rather than two, so fewer levels do not by themselves prove lower latency or faster proofs. Performance claims require benchmarks using the actual encoding and proof format.
 
 ### 8.3 What a Merkle proof establishes
 
