@@ -63,6 +63,8 @@ A failed or interrupted signing attempt burns its reserved OTS index; the same i
 
 A WOTS+ signature is public evidence and does not literally disappear after verification. Its one-time property concerns the **secret signing key/index**: it must never sign a second message. License consumption is a separate state transition and must be recorded independently.
 
+**Standards distinction:** RFC 8391 specifies XMSS and its WOTS+ component. NIST FIPS 205 specifies SLH-DSA, a larger stateless hash-based signature scheme that uses WOTS+ within its construction; standalone Horizon WOTS+ must not be labelled as a FIPS 205 SLH-DSA signature. A 4,288-hex-character signature is 2,144 bytes; the exact parameter set and public verification context must be stated.
+
 For each license, consumption is an atomic, append-only transition:
 
 [
