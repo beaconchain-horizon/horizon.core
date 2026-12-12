@@ -48,15 +48,15 @@ func TestEnsureGenesisAcceptsExactLockedHeader(t *testing.T) {
 	if err := testDB.AutoMigrate(&Block{}); err != nil {
 		t.Fatalf("prepare schema: %v", err)
 	}
-	ts := time.Unix(lockedV14GenesisUnixSeconds, 855252400).UTC()
+	ts := time.Unix(lockedV15GenesisUnixSeconds, 855252400).UTC()
 	expected := Block{
 		Number:       0,
-		PreviousHash: lockedV14ZeroHash,
-		MerkleRoot:   lockedV14GenesisHash,
+		PreviousHash: lockedV15ZeroHash,
+		MerkleRoot:   lockedV15GenesisHash,
 		MerkleType:   "genesis",
 		Timestamp:    ts,
 		TxCount:      0,
-		BlockHash:    lockedV14GenesisHash,
+		BlockHash:    lockedV15GenesisHash,
 		CreatedAt:    ts,
 	}
 	if err := testDB.Create(&expected).Error; err != nil {
@@ -66,7 +66,7 @@ func TestEnsureGenesisAcceptsExactLockedHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exact locked Genesis should be accepted: %v", err)
 	}
-	if got.BlockHash != lockedV14GenesisHash {
+	if got.BlockHash != lockedV15GenesisHash {
 		t.Fatalf("unexpected Genesis hash: %s", got.BlockHash)
 	}
 }
@@ -79,12 +79,12 @@ func TestEnsureGenesisRejectsTimestampMismatch(t *testing.T) {
 	ts := time.Unix(1794246431, 0).UTC()
 	bad := Block{
 		Number:       0,
-		PreviousHash: lockedV14ZeroHash,
-		MerkleRoot:   lockedV14GenesisHash,
+		PreviousHash: lockedV15ZeroHash,
+		MerkleRoot:   lockedV15GenesisHash,
 		MerkleType:   "genesis",
 		Timestamp:    ts,
 		TxCount:      0,
-		BlockHash:    lockedV14GenesisHash,
+		BlockHash:    lockedV15GenesisHash,
 		CreatedAt:    ts,
 	}
 	if err := testDB.Create(&bad).Error; err != nil {

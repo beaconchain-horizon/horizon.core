@@ -25,18 +25,18 @@ func openCanonicalGuardTestDB(t *testing.T) *gorm.DB {
 
 func canonicalGuardGenesisBlock() Block {
 	return Block{
-		BlockNum: 0, Timestamp: lockedV14GenesisUnixSeconds,
-		PrevHash: lockedV14ZeroHash, Hash: lockedV14GenesisHash,
-		MerkleRoot: lockedV14GenesisHash, TxCount: 0,
+		BlockNum: 0, Timestamp: lockedV15GenesisUnixSeconds,
+		PrevHash: lockedV15ZeroHash, Hash: lockedV15GenesisHash,
+		MerkleRoot: lockedV15GenesisHash, TxCount: 0,
 		Signature: strings.Repeat("a", 128), SignerAddr: "test-authority",
 	}
 }
 
 func canonicalGuardGenesisChainBlock() ChainBlock {
 	return ChainBlock{
-		BlockNum: 0, Timestamp: lockedV14GenesisUnixSeconds,
-		PrevHash: lockedV14ZeroHash, Hash: lockedV14GenesisHash,
-		MerkleRoot: lockedV14GenesisHash, TxCount: 0,
+		BlockNum: 0, Timestamp: lockedV15GenesisUnixSeconds,
+		PrevHash: lockedV15ZeroHash, Hash: lockedV15GenesisHash,
+		MerkleRoot: lockedV15GenesisHash, TxCount: 0,
 		Signature: strings.Repeat("a", 128), SignerAddr: "test-authority",
 	}
 }
@@ -92,7 +92,7 @@ func TestMainChainWriteGateRejectsBrokenLink(t *testing.T) {
 	if err := db.Create(&g).Error; err != nil {
 		t.Fatal(err)
 	}
-	b1 := Block{BlockNum: 1, Timestamp: lockedV14GenesisUnixSeconds + 1,
+	b1 := Block{BlockNum: 1, Timestamp: lockedV15GenesisUnixSeconds + 1,
 		PrevHash: strings.Repeat("9", 64), Hash: strings.Repeat("b", 64),
 		MerkleRoot: strings.Repeat("c", 64), TxCount: 1}
 	if err := db.Create(&b1).Error; err != nil {
@@ -127,8 +127,8 @@ func TestLicenseChainWriteGateRejectsTxCountMismatch(t *testing.T) {
 	if err := db.Create(&g).Error; err != nil {
 		t.Fatal(err)
 	}
-	b1 := ChainBlock{BlockNum: 1, Timestamp: lockedV14GenesisUnixSeconds + 1,
-		PrevHash: lockedV14GenesisHash, Hash: strings.Repeat("b", 64),
+	b1 := ChainBlock{BlockNum: 1, Timestamp: lockedV15GenesisUnixSeconds + 1,
+		PrevHash: lockedV15GenesisHash, Hash: strings.Repeat("b", 64),
 		MerkleRoot: strings.Repeat("c", 64), TxCount: 1,
 		Signature: strings.Repeat("a", 128), SignerAddr: "test-authority"}
 	if err := db.Create(&b1).Error; err != nil {
