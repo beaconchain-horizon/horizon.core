@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	lockedV14GenesisHash        = "8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
-	lockedV14GenesisUnixSeconds = int64(1793472181)
-	lockedV14ZeroHash           = "0000000000000000000000000000000000000000000000000000000000000000"
+	lockedV15GenesisHash        = "8c0763dd5b1345cba0782f03163e8a69de49bede54c91bb878126742c7990603"
+	lockedV15GenesisUnixSeconds = int64(1793472181)
+	lockedV15ZeroHash           = "0000000000000000000000000000000000000000000000000000000000000000"
 	switchSchemaMigrationEnv    = "HORIZON_ALLOW_SWITCH_SCHEMA_MIGRATION"
 )
 
@@ -38,7 +38,7 @@ func ensureSwitchSchema(db *gorm.DB, models ...interface{}) error {
 
 // validateMainBlockChainForWrite prevents new blocks being appended to a
 // database whose Genesis or existing height/link sequence differs from the
-// locked v1.4 reference. It deliberately does not rewrite or repair history.
+// locked v1.5 reference. It deliberately does not rewrite or repair history.
 func validateMainBlockChainForWrite(db *gorm.DB) error {
 	if db == nil || !db.Migrator().HasTable(&Block{}) {
 		return fmt.Errorf("canonical write gate: main blocks table unavailable")
@@ -51,9 +51,9 @@ func validateMainBlockChainForWrite(db *gorm.DB) error {
 		return fmt.Errorf("canonical write gate: no locked Genesis is present; fresh Genesis creation is disabled")
 	}
 	g := blocks[0]
-	if g.BlockNum != 0 || g.Hash != lockedV14GenesisHash || g.MerkleRoot != lockedV14GenesisHash ||
-		g.PrevHash != lockedV14ZeroHash || g.TxCount != 0 || g.Timestamp != lockedV14GenesisUnixSeconds {
-		return fmt.Errorf("canonical write gate: main Genesis does not exactly match locked v1.4 header fields")
+	if g.BlockNum != 0 || g.Hash != lockedV15GenesisHash || g.MerkleRoot != lockedV15GenesisHash ||
+		g.PrevHash != lockedV15ZeroHash || g.TxCount != 0 || g.Timestamp != lockedV15GenesisUnixSeconds {
+		return fmt.Errorf("canonical write gate: main Genesis does not exactly match locked v1.5 header fields")
 	}
 	for i := range blocks {
 		if blocks[i].BlockNum != i {
@@ -67,7 +67,7 @@ func validateMainBlockChainForWrite(db *gorm.DB) error {
 }
 
 // validateLicenseChainForWrite stops license-chain appends until its Genesis,
-// block links, and persisted transaction counts reconcile with v1.4 and with
+// block links, and persisted transaction counts reconcile with v1.5 and with
 // one another. It is read-only and does not repair legacy rows.
 func validateLicenseChainForWrite(db *gorm.DB) error {
 	if db == nil || !db.Migrator().HasTable(&ChainBlock{}) || !db.Migrator().HasTable(&ChainTx{}) {
@@ -81,9 +81,9 @@ func validateLicenseChainForWrite(db *gorm.DB) error {
 		return fmt.Errorf("license-chain write gate: no locked Genesis is present; bootstrap is disabled")
 	}
 	g := blocks[0]
-	if g.BlockNum != 0 || g.Hash != lockedV14GenesisHash || g.MerkleRoot != lockedV14GenesisHash ||
-		g.PrevHash != lockedV14ZeroHash || g.TxCount != 0 || g.Timestamp != lockedV14GenesisUnixSeconds {
-		return fmt.Errorf("license-chain write gate: Genesis header does not exactly match locked v1.4 reference")
+	if g.BlockNum != 0 || g.Hash != lockedV15GenesisHash || g.MerkleRoot != lockedV15GenesisHash ||
+		g.PrevHash != lockedV15ZeroHash || g.TxCount != 0 || g.Timestamp != lockedV15GenesisUnixSeconds {
+		return fmt.Errorf("license-chain write gate: Genesis header does not exactly match locked v1.5 reference")
 	}
 	for i := range blocks {
 		if blocks[i].BlockNum != int64(i) {
